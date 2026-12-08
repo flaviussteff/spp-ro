@@ -31,6 +31,8 @@ export function ensureSchema() {
         received_at timestamptz not null default now(),
         primary key (session_id, item)
       )`;
+      // ordine = the item's position in the evaluator's random order (1..n); added after the first version
+      await sql`alter table answers add column if not exists ordine integer`;
     })().catch(e => { ready = null; throw e; });
   }
   return ready;

@@ -5,7 +5,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { sql, ensureSchema } from './_db.js';
 
-const COLS = ['evaluator', 'item', 'raspuns', 'sigur', 'timp_secunde', 'mentiuni', 'data_ora', 'session_id', 'bench', 'terminat'];
+const COLS = ['evaluator', 'item', 'ordine', 'raspuns', 'sigur', 'timp_secunde', 'mentiuni', 'data_ora', 'session_id', 'bench', 'terminat'];
 
 function keyOk(given) {
   const want = process.env.ADMIN_KEY;
@@ -34,11 +34,11 @@ export default async function handler(req, res) {
   }
 
   const rows = await sql`
-    select s.evaluator, a.item, a.raspuns, a.sigur, a.timp_ms, a.mentiuni, a.data_ora, a.session_id, s.bench, s.finished_at
+    select s.evaluator, a.item, a.ordine, a.raspuns, a.sigur, a.timp_ms, a.mentiuni, a.data_ora, a.session_id, s.bench, s.finished_at
     from answers a join sessions s using (session_id)
     order by s.created_at, a.session_id, a.item`;
   const out = rows.map(r => ({
-    evaluator: r.evaluator, item: r.item, raspuns: r.raspuns.trim(), sigur: r.sigur ? 'da' : 'nu',
+    evaluator: r.evaluator, item: r.item, ordine: r.ordine, raspuns: r.raspuns.trim(), sigur: r.sigur ? 'da' : 'nu',
     timp_secunde: (r.timp_ms / 1000).toFixed(1), mentiuni: r.mentiuni, data_ora: r.data_ora,
     session_id: r.session_id, bench: r.bench, terminat: r.finished_at ? 'da' : 'nu',
   }));

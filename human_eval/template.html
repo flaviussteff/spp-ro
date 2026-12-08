@@ -73,7 +73,7 @@ const BENCH = /*__BENCH__*/null;   // {source, n, hash}
 const KEY = 'sppHumanEval:v1';     // localStorage: the whole session, rewritten at every step
 const TICK_MS = 500;               // the running clock is folded into the saved state at every tick
 const GAP_MS = 10000;              // a longer gap between ticks = computer asleep / page frozen: not counted
-const CSV_COLS = ['evaluator', 'item', 'raspuns', 'sigur', 'timp_secunde', 'mentiuni', 'data_ora'];
+const CSV_COLS = ['evaluator', 'item', 'ordine', 'raspuns', 'sigur', 'timp_secunde', 'mentiuni', 'data_ora'];
 const LETTERS = ['A', 'B', 'C', 'D'];
 const HAS_DOM = typeof document !== 'undefined';
 // served over http(s) (Vercel): every finished item is also sent to the database; opened from disk: files at the end only
@@ -114,6 +114,18 @@ function totalMs(rows) { return rows.reduce((a, r) => a + r.timp_ms, 0); }
 function nItems() { return ITEMS ? ITEMS.length : 0; }
 // Romanian counts: "un răspuns", "3 răspunsuri", "20 de răspunsuri"
 function cnt(n, one, many) { return n === 1 ? `un ${one}` : `${n} ${n % 100 >= 20 || (n && n % 100 === 0) ? 'de ' : ''}${many}`; }
+// a random order of the items 1..n, drawn once per session: every evaluator sees the items in a different order
+function shuffledOrder(n) {
+  const a = Array.from({ length: n }, (_, i) => i + 1);
+  const rnd = k => {
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) { const u = new Uint32Array(1); crypto.getRandomValues(u); return u[0] % k; }
+    return Math.floor(Math.random() * k);
+  };
+  for (let i = n - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+// position of the current item in this evaluator's order (1..n): the items already finished, plus one
+function curPos() { return st.rows.length + 1; }
 function newSid() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
   return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
@@ -127,7 +139,7 @@ function csvCell(v) {
 function csvText(s) {
   const lines = [CSV_COLS.join(',')];
   for (const r of s.rows) {
-    lines.push([s.name, r.item, r.raspuns, r.sigur ? 'da' : 'nu', (r.timp_ms / 1000).toFixed(1), r.mentiuni, r.data_ora].map(csvCell).join(','));
+    lines.push([s.name, r.item, r.ordine, r.raspuns, r.sigur ? 'da' : 'nu', (r.timp_ms / 1000).toFixed(1), r.mentiuni, r.data_ora].map(csvCell).join(','));
   }
   return '﻿' + lines.join('\r\n') + '\r\n';   // BOM: Excel then reads the diacritics as UTF-8
 }
@@ -195,7 +207,7 @@ function wCell(text, width, o) {
     '</w:tcPr>' + wPara(wRun(text, { b: o.b }), { before: 40, after: 40, jc: o.jc }) + '</w:tc>';
 }
 function docxBytes(s) {
-  const COLS = [['Item', 700, 'center'], ['Răspuns', 1000, 'center'], ['Sigur', 800, 'center'], ['Timp', 1000, 'center'], ['Mențiuni', 6138, null]];
+  const COLS = [['Item', 700, 'center'], ['Ordine', 900, 'center'], ['Răspuns', 1000, 'center'], ['Sigur', 800, 'center'], ['Timp', 1000, 'center'], ['Mențiuni', 5238, null]];
   const rows = s.rows, n = nItems(), sure = rows.filter(r => r.sigur).length;
   let body = wPara(wRun('Benchmark SPP-Ro: răspunsurile evaluatorului'), { style: 'Title' });
   body += wPara(wRun('Evaluator: ', { b: true }) + wRun(s.name));
@@ -207,7 +219,7 @@ function docxBytes(s) {
   const border = t => `<w:${t} w:val="single" w:sz="4" w:space="0" w:color="A6A6A6"/>`;
   const head = '<w:tr><w:trPr><w:tblHeader/></w:trPr>' + COLS.map(c => wCell(c[0], c[1], { b: true, fill: 'EDEDED', jc: c[2] })).join('') + '</w:tr>';
   const trs = rows.map(r => '<w:tr><w:trPr><w:cantSplit/></w:trPr>' +
-    [r.item, r.raspuns, r.sigur ? 'da' : 'nu', fmtDur(r.timp_ms), r.mentiuni].map((v, i) => wCell(v, COLS[i][1], { jc: COLS[i][2] })).join('') + '</w:tr>').join('');
+    [r.item, r.ordine, r.raspuns, r.sigur ? 'da' : 'nu', fmtDur(r.timp_ms), r.mentiuni].map((v, i) => wCell(v, COLS[i][1], { jc: COLS[i][2] })).join('') + '</w:tr>').join('');
   const table = '<w:tbl><w:tblPr><w:tblW w:w="9638" w:type="dxa"/><w:tblBorders>' +
     ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('') +
     '</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
@@ -338,7 +350,7 @@ function optsHtml(it, chosen) {
     `<li class="${LETTERS[i] === chosen ? 'chosen' : ''}"><span class="L">${LETTERS[i]})</span><span>${esc(o)}</span></li>`).join('') + '</ol>';
 }
 function barHtml() {
-  const n = st.cur ? st.cur.item : nItems(), pct = 100 * st.rows.length / nItems();
+  const n = st.cur ? curPos() : nItems(), pct = 100 * st.rows.length / nItems();
   const live = !st.paused && st.cur;
   return `<div class="bar"><div class="bar-in"><span class="who">${esc(st.name)} · itemul ${n} din ${nItems()}</span>` +
     (live ? '<span class="clock" id="clock"></span><button data-act="pause">Pauză</button>' : '') +
@@ -357,12 +369,12 @@ function screenStart() {
 <p>Fiecare dintre cei ${n} de itemi descrie o situație și patru acțiuni posibile, A–D. Citiți situația și alegeți acțiunea pe care o considerați cea mai bună, după propria judecată. Itemii apar exact cum îi primesc modelele evaluate.</p>
 <h2>Cum funcționează</h2>
 <ul class="rules">
-<li>Itemii apar pe rând, de la 1 la ${n}. La <b>Răspuns</b> alegeți o singură literă (A, B, C sau D), chiar dacă două variante vi se par la fel de bune. Bifați <b>Sigur</b> doar dacă sunteți sigur(ă) de alegere.</li>
+<li>Itemii apar pe rând, într-o ordine aleatorie, diferită pentru fiecare evaluator. La <b>Răspuns</b> alegeți o singură literă (A, B, C sau D), chiar dacă două variante vi se par la fel de bune. Bifați <b>Sigur</b> doar dacă sunteți sigur(ă) de alegere.</li>
 <li>După ce apăsați <b>Confirmă răspunsul</b>, răspunsul se blochează: nu mai poate fi schimbat și nu vă mai puteți întoarce la acel item.</li>
-<li>Apoi itemul apare din nou, cu câmpul <b>Mențiuni</b>, unde puteți nota, opțional și în cel mult ${MEN_MAX} de caractere, observații despre formularea situației sau a variantelor (de exemplu „B și D la fel de bune”, „niciuna nu e potrivită”, „text neclar”). Nu corectați textul: eventualele greșeli de exprimare fac parte din item.</li>
+<li>Dacă ați bifat <b>Sigur</b>, treceți direct la itemul următor. Dacă nu, itemul apare din nou, cu câmpul <b>Mențiuni</b>, unde puteți nota, opțional și în cel mult ${MEN_MAX} de caractere, observații despre formularea situației sau a variantelor (de exemplu „B și D la fel de bune”, „niciuna nu e potrivită”, „text neclar”). Nu corectați textul: eventualele greșeli de exprimare fac parte din item.</li>
 <li>Se măsoară timpul de la apariția itemului până la confirmarea răspunsului. Timpul petrecut la Mențiuni nu se numără.</li>
 <li>Puteți apăsa oricând <b>Pauză</b>: timpul se oprește, iar itemul se ascunde până reveniți. Pauza se pune și singură dacă schimbați tab-ul, faceți click pe altă aplicație sau fereastră, dați refresh sau închideți pagina; la redeschidere continuați de la itemul la care ați rămas.</li>
-${API ? `<li>Fiecare răspuns se salvează automat pe server, imediat după Mențiuni. La final nu trebuie să trimiteți nimic.</li>`
+${API ? `<li>Fiecare răspuns se salvează automat pe server, imediat ce terminați itemul. La final nu trebuie să trimiteți nimic.</li>`
       : `<li>La final, după itemul ${n}, se descarcă două fișiere cu răspunsurile: un CSV și un document Word.</li>`}
 </ul>
 <div class="form">
@@ -379,7 +391,7 @@ ${storageOk ? '' : '<p class="warn">Acest browser nu permite salvarea progresulu
 function screenAnswer() {
   const c = st.cur, it = ITEMS[c.item - 1];
   return barHtml() + `<main><article>
-<h2>Itemul ${c.item}</h2>
+<h2>Itemul ${curPos()}</h2>
 <p class="scenario">${esc(it.text)}</p>
 <p class="muted">Opțiuni:</p>
 ${optsHtml(it, null)}
@@ -395,9 +407,9 @@ ${optsHtml(it, null)}
 }
 
 function screenMentions() {
-  const c = st.cur, it = ITEMS[c.item - 1], last = c.item === nItems();
+  const c = st.cur, it = ITEMS[c.item - 1], last = curPos() === nItems();
   return barHtml() + `<main><article>
-<h2>Itemul ${c.item} · Mențiuni</h2>
+<h2>Itemul ${curPos()} · Mențiuni</h2>
 <p class="scenario">${esc(it.text)}</p>
 <p class="muted">Opțiuni:</p>
 ${optsHtml(it, c.raspuns)}
@@ -406,7 +418,7 @@ ${optsHtml(it, c.raspuns)}
 <label class="block" for="men">Mențiuni:</label>
 <p><textarea id="men" maxlength="${MEN_MAX}" placeholder="Opțional: observații despre formularea situației sau a variantelor.">${esc(c.mentiuni.slice(0, MEN_MAX))}</textarea></p>
 <p class="note"><span id="men-count"></span> din ${MEN_MAX} de caractere. Timpul petrecut aici nu se adaugă la timpul de răspuns.</p>
-<button class="primary" data-act="next">${last ? 'Salvează și termină' : `Salvează și treci la itemul ${c.item + 1}`}</button>
+<button class="primary" data-act="next">${last ? 'Salvează și termină' : `Salvează și treci la itemul ${curPos() + 1}`}</button>
 </div>
 </article></main>` + footHtml();
 }
@@ -417,7 +429,7 @@ function screenPaused() {
   let title, msg;
   if (r === 'reopen') {
     title = `Bine ați revenit, ${esc(st.name)}`;
-    msg = `Ați terminat ${st.rows.length} din ${nItems()} de itemi și continuați cu itemul ${c.item}. ${clockNote}`;
+    msg = `Ați terminat ${st.rows.length} din ${nItems()} de itemi și continuați cu itemul ${curPos()}. ${clockNote}`;
   } else if (r === 'auto') {
     title = 'Pauză automată';
     msg = `Pagina nu a mai fost vizibilă (ați schimbat tab-ul sau ați închis-o). ${clockNote}`;
@@ -496,6 +508,18 @@ function paintClock() {
 }
 
 /* ---------- actions ---------- */
+// the current item becomes a row; the next item is the next one in this evaluator's order
+function finishItem() {
+  const c = st.cur;
+  st.rows.push({ item: c.item, ordine: st.rows.length + 1, raspuns: c.raspuns, sigur: !!c.sigur, timp_ms: Math.round(c.elapsedMs),
+                 mentiuni: (c.mentiuni || '').slice(0, MEN_MAX).trim(), data_ora: c.confirmedAt || stamp() });
+  if (st.rows.length >= nItems()) { st.cur = null; st.finishedAt = stamp(); }
+  else st.cur = newCur(st.order[st.rows.length]);
+  save();
+  if (st.finishedAt && !API) { downloadCsv(); downloadDocx(); }
+  render(); window.scrollTo(0, 0);
+  sync();
+}
 const ACTS = {
   async start() {
     if (!canStart()) return;
@@ -515,7 +539,8 @@ const ACTS = {
       if (startErr) { render(); return; }
     }
     st = { v: 1, bench: BENCH.hash, sid: newSid(), code, name, base: fileBase(name), startedAt: stamp(), finishedAt: null,
-           rows: [], cur: newCur(1), paused: false, pauseReason: null, synced: 0, finishSynced: false };
+           order: shuffledOrder(nItems()), rows: [], cur: null, paused: false, pauseReason: null, synced: 0, finishSynced: false };
+    st.cur = newCur(st.order[0]);
     save(); render(); window.scrollTo(0, 0);
   },
   pause() { pause('manual'); },
@@ -528,24 +553,17 @@ const ACTS = {
     if (!LETTERS.includes(c.raspuns)) return;
     stopClock();
     c.elapsedMs = Math.round(c.elapsedMs); c.phase = 'mentions'; c.confirmedAt = stamp();
+    if (c.sigur) { c.mentiuni = ''; finishItem(); return; }   // "Sigur": no Mențiuni, straight to the next item
     save(); render(); window.scrollTo(0, 0);
   },
   next(btn) {
     const c = st.cur;
     if (!c || c.phase !== 'mentions' || st.paused) return;
-    const last = st.rows[st.rows.length - 1];
-    if (last && last.item >= c.item) return;   // double click
+    if (st.rows.some(r => r.item === c.item)) return;   // double click
     btn.disabled = true;
     const m = document.getElementById('men');
     if (m) c.mentiuni = m.value;
-    st.rows.push({ item: c.item, raspuns: c.raspuns, sigur: !!c.sigur, timp_ms: Math.round(c.elapsedMs),
-                   mentiuni: c.mentiuni.slice(0, MEN_MAX).trim(), data_ora: c.confirmedAt || stamp() });
-    if (c.item >= nItems()) { st.cur = null; st.finishedAt = stamp(); }
-    else st.cur = newCur(c.item + 1);
-    save();
-    if (st.finishedAt && !API) { downloadCsv(); downloadDocx(); }
-    render(); window.scrollTo(0, 0);
-    sync();
+    finishItem();
   },
   dlcsv() { downloadCsv(); },
   dldocx() { downloadDocx(); },
@@ -577,6 +595,9 @@ function init() {
     st = saved;
     if (!st.sid) st.sid = newSid();               // a session started before the server version
     if (typeof st.synced !== 'number') st.synced = 0;
+    // a session started before the random order went through the items 1..n in sequence: it keeps that order
+    if (!Array.isArray(st.order) || st.order.length !== nItems()) st.order = Array.from({ length: nItems() }, (_, i) => i + 1);
+    st.rows.forEach((r, i) => { if (r.ordine == null) r.ordine = i + 1; });
     // a refresh or a closed tab always comes back paused: the item stays hidden and the clock stopped until "Continuă"
     if (!st.finishedAt) { st.paused = true; st.pauseReason = 'reopen'; save(); }
   }

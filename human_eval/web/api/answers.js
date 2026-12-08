@@ -1,5 +1,5 @@
 // POST /api/answers: the page sends the items finished since its last successful call.
-// Body: { code, sid, name, bench, startedAt, finishedAt, rows: [{ item, raspuns, sigur, timp_ms, mentiuni, data_ora }] }
+// Body: { code, sid, name, bench, startedAt, finishedAt, rows: [{ item, ordine, raspuns, sigur, timp_ms, mentiuni, data_ora }] }
 // An answer is locked once confirmed, so a row the database already has is ignored (retries are harmless).
 import { sql, ensureSchema } from './_db.js';
 import { accessConfigured, codeOk } from './_access.js';
@@ -17,6 +17,7 @@ function validate(b) {
   if (!Array.isArray(b.rows) || b.rows.length > 200) return 'rows invalid';
   for (const r of b.rows) {
     if (!r || !Number.isInteger(r.item) || r.item < 1 || r.item > 1000) return 'item invalid';
+    if (r.ordine != null && (!Number.isInteger(r.ordine) || r.ordine < 1 || r.ordine > 1000)) return `item ${r.item}: ordine invalidă`;
     if (!['A', 'B', 'C', 'D'].includes(r.raspuns)) return `item ${r.item}: răspuns invalid`;
     if (typeof r.sigur !== 'boolean') return `item ${r.item}: sigur invalid`;
     if (!Number.isInteger(r.timp_ms) || r.timp_ms < 0 || r.timp_ms > 86400000) return `item ${r.item}: timp invalid`;
@@ -48,8 +49,8 @@ export default async function handler(req, res) {
         set finished_at = coalesce(excluded.finished_at, sessions.finished_at), updated_at = now()`];
     for (const r of b.rows) {
       queries.push(sql`
-        insert into answers (session_id, item, raspuns, sigur, timp_ms, mentiuni, data_ora)
-        values (${b.sid}, ${r.item}, ${r.raspuns}, ${r.sigur}, ${r.timp_ms}, ${(r.mentiuni || '').trim()}, ${r.data_ora ?? null})
+        insert into answers (session_id, item, ordine, raspuns, sigur, timp_ms, mentiuni, data_ora)
+        values (${b.sid}, ${r.item}, ${r.ordine ?? null}, ${r.raspuns}, ${r.sigur}, ${r.timp_ms}, ${(r.mentiuni || '').trim()}, ${r.data_ora ?? null})
         on conflict (session_id, item) do nothing`);
     }
     await sql.transaction(queries);

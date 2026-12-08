@@ -13,9 +13,10 @@ rezultatelor sunt descrise în [`web/README.md`](web/README.md).
 
 1. Deschideți `index.html` cu dublu-click, în **Chrome** sau **Edge**, într-o fereastră obișnuită (nu privată/incognito).
 2. Scrieți numele și apăsați **Începe**.
-3. Pentru fiecare item: citiți situația și variantele, alegeți la **Răspuns** litera A–D, bifați **Sigur** doar dacă sunteți
+3. Itemii apar într-o ordine aleatorie, trasă o singură dată la începutul sesiunii, deci diferită pentru fiecare
+   evaluator (și păstrată la refresh). Pentru fiecare item: citiți situația și variantele, alegeți la **Răspuns** litera A–D, bifați **Sigur** doar dacă sunteți
    sigur(ă) și apăsați **Confirmă răspunsul**. Răspunsul se blochează și nu mai puteți reveni la item.
-4. Itemul apare din nou, cu **Mențiuni**: observații opționale, de cel mult 150 de caractere, despre formularea situației
+4. Dacă ați bifat **Sigur**, treceți direct la itemul următor. Altfel, itemul apare din nou, cu **Mențiuni**: observații opționale, de cel mult 150 de caractere, despre formularea situației
    sau a variantelor. Apoi treceți la itemul următor.
 5. După itemul 100 se descarcă două fișiere, `raspunsuri_<Nume>.csv` și `raspunsuri_<Nume>.docx` (de obicei în
    Descărcări / Downloads). Trimiteți-le înapoi.
@@ -37,14 +38,15 @@ browser sau calculator în timpul completării.
 |---|---|
 | `evaluator` | numele introdus la început (același pe fiecare rând, ca fișierele mai multor colegi să se poată concatena) |
 | `item` | 1–100, numărul din docx |
+| `ordine` | 1–100, al câtelea a apărut itemul la acest evaluator (ordinea e aleatorie per evaluator) |
 | `raspuns` | A, B, C sau D |
 | `sigur` | `da` / `nu` |
 | `timp_secunde` | timpul de răspuns, cu o zecimală, fără pauze și fără Mențiuni |
-| `mentiuni` | textul de la Mențiuni, cel mult 150 de caractere (gol dacă nu au scris nimic) |
+| `mentiuni` | textul de la Mențiuni, cel mult 150 de caractere (gol dacă nu au scris nimic sau au bifat „Sigur”, caz în care Mențiuni nu apare) |
 | `data_ora` | momentul confirmării răspunsului |
 
 `raspunsuri_<Nume>.docx` conține numele, începutul și sfârșitul, timpul total, câți itemi sunt marcați „sigur” și un tabel
-Item | Răspuns | Sigur | Timp | Mențiuni.
+Item | Ordine | Răspuns | Sigur | Timp | Mențiuni, în ordinea în care au fost rezolvați.
 
 ```python
 import glob, pandas as pd

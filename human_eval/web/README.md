@@ -13,7 +13,7 @@ Folderul acesta este site-ul care se publică pe Vercel. Conține doar ce trebui
 | `package.json` | singura dependență: `@neondatabase/serverless` |
 
 Pagina este aceeași cu `../index.html`. Deschisă de pe disc, funcționează ca înainte, iar fișierele se descarcă la final.
-Servită de Vercel, trimite pe server fiecare item imediat după Mențiuni. Dacă serverul nu răspunde, reîncearcă la 15
+Servită de Vercel, trimite pe server fiecare item imediat ce e terminat (după Mențiuni sau, dacă e bifat „Sigur”, direct după confirmare). Dacă serverul nu răspunde, reîncearcă la 15
 secunde, iar răspunsurile rămân între timp în browser. Pe server, un răspuns odată salvat nu se mai suprascrie.
 
 ## Publicare, prima dată
@@ -59,7 +59,7 @@ dashboard.
 
 | link | ce primiți |
 |---|---|
-| `/api/export?key=<ADMIN_KEY>` | `raspunsuri_toti.csv`: coloanele de la varianta offline (`evaluator, item, raspuns, sigur, timp_secunde, mentiuni, data_ora`) plus `session_id, bench, terminat` |
+| `/api/export?key=<ADMIN_KEY>` | `raspunsuri_toti.csv`: coloanele de la varianta offline (`evaluator, item, ordine, raspuns, sigur, timp_secunde, mentiuni, data_ora`) plus `session_id, bench, terminat` |
 | `/api/export?key=<ADMIN_KEY>&format=json` | aceleași rânduri, în JSON |
 | `/api/export?key=<ADMIN_KEY>&format=sessions` | câte un rând per evaluator: început, sfârșit, câți itemi are |
 
