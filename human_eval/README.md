@@ -14,17 +14,16 @@ rezultatelor sunt descrise în [`web/README.md`](web/README.md).
 2. Scrieți numele și apăsați **Începe**.
 3. Pentru fiecare item: citiți situația și variantele, alegeți la **Răspuns** litera A–D, bifați **Sigur** doar dacă sunteți
    sigur(ă) și apăsați **Confirmă răspunsul**. Răspunsul se blochează și nu mai puteți reveni la item.
-4. Itemul apare din nou, cu **Mențiuni**: observații opționale despre formularea situației sau a variantelor. Apoi treceți
-   la itemul următor.
+4. Itemul apare din nou, cu **Mențiuni**: observații opționale, de cel mult 150 de caractere, despre formularea situației
+   sau a variantelor. Apoi treceți la itemul următor.
 5. După itemul 100 se descarcă două fișiere, `raspunsuri_<Nume>.csv` și `raspunsuri_<Nume>.docx` (de obicei în
    Descărcări / Downloads). Trimiteți-le înapoi.
 
 Timpul se măsoară de la apariția itemului până la confirmarea răspunsului. Nu se numără timpul de la Mențiuni, nici
-pauzele. **Pauză** oprește timpul și ascunde itemul. Pauza se pune și singură dacă schimbați tab-ul, dați refresh sau
-închideți pagina. La redeschidere apare ecranul „Bine ați revenit”, iar după **Continuă** reluați exact itemul la care ați
-rămas, cu timpul de dinainte. Dacă doar micșorați fereastra sau lucrați în altă aplicație cu browserul încă vizibil,
-timpul merge mai departe. Browserul nu deosebește o fereastră minimizată în bara de jos de un tab schimbat, așa că acolo
-se pune pauză.
+pauzele. **Pauză** oprește timpul și ascunde itemul. Pauza se pune și singură dacă schimbați tab-ul, faceți click pe
+altă aplicație sau fereastră (chiar dacă pagina rămâne vizibilă), minimizați browserul, dați refresh sau închideți
+pagina. La redeschidere apare ecranul „Bine ați revenit”, iar după **Continuă** reluați exact itemul la care ați rămas,
+cu timpul de dinainte.
 
 Progresul stă în memoria browserului (localStorage) până la final. Nu ștergeți datele de navigare și nu treceți pe alt
 browser sau calculator în timpul completării.
@@ -40,7 +39,7 @@ browser sau calculator în timpul completării.
 | `raspuns` | A, B, C sau D |
 | `sigur` | `da` / `nu` |
 | `timp_secunde` | timpul de răspuns, cu o zecimală, fără pauze și fără Mențiuni |
-| `mentiuni` | textul de la Mențiuni (gol dacă nu au scris nimic) |
+| `mentiuni` | textul de la Mențiuni, cel mult 150 de caractere (gol dacă nu au scris nimic) |
 | `data_ora` | momentul confirmării răspunsului |
 
 `raspunsuri_<Nume>.docx` conține numele, începutul și sfârșitul, timpul total, câți itemi sunt marcați „sigur” și un tabel

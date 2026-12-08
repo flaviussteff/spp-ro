@@ -3,6 +3,7 @@
 // An answer is locked once confirmed, so a row the database already has is ignored (retries are harmless).
 import { sql, ensureSchema } from './_db.js';
 
+const MEN_MAX = 150;   // same limit as the page (template.html)
 const str = (v, max) => typeof v === 'string' && v.length <= max;
 const optStr = (v, max) => v == null || str(v, max);
 
@@ -18,7 +19,8 @@ function validate(b) {
     if (!['A', 'B', 'C', 'D'].includes(r.raspuns)) return `item ${r.item}: răspuns invalid`;
     if (typeof r.sigur !== 'boolean') return `item ${r.item}: sigur invalid`;
     if (!Number.isInteger(r.timp_ms) || r.timp_ms < 0 || r.timp_ms > 86400000) return `item ${r.item}: timp invalid`;
-    if (!optStr(r.mentiuni, 5000) || !optStr(r.data_ora, 32)) return `item ${r.item}: text invalid`;
+    if (!optStr(r.mentiuni, MEN_MAX)) return `item ${r.item}: mențiuni de peste ${MEN_MAX} de caractere`;
+    if (!optStr(r.data_ora, 32)) return `item ${r.item}: dată invalidă`;
   }
   return null;
 }
