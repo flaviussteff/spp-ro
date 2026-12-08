@@ -6,8 +6,10 @@ Folderul acesta este site-ul care se publică pe Vercel. Conține doar ce trebui
 |---|---|
 | `index.html` | pagina, generată de `python human_eval/build_interface.py` (nu o editați direct, editați `../template.html`) |
 | `api/answers.js` | `POST /api/answers`: pagina trimite aici fiecare item terminat; rândurile ajung în Postgres |
+| `api/access.js` | `POST /api/access`: verifică codul de acces cerut pe prima pagină |
 | `api/export.js` | `GET /api/export?key=...`: descărcați toate răspunsurile (CSV / JSON) |
 | `api/_db.js` | conexiunea la baza de date; tabelele se creează singure la prima cerere |
+| `api/_access.js` | compararea codului de acces cu variabila `ACCESS_CODE` |
 | `package.json` | singura dependență: `@neondatabase/serverless` |
 
 Pagina este aceeași cu `../index.html`. Deschisă de pe disc, funcționează ca înainte, iar fișierele se descarcă la final.
@@ -29,6 +31,9 @@ secunde, iar răspunsurile rămân între timp în browser. Pe server, un răspu
 4. **Cheia de export.** Mergeți la **Settings → Environment Variables → Add**, cu numele `ADMIN_KEY` și ca valoare un
    șir lung și aleator (de exemplu rezultatul comenzii
    `python -c "import secrets; print(secrets.token_urlsafe(24))"`). Păstrați-l doar pentru dumneavoastră.
+   Tot acolo adăugați `ACCESS_CODE` cu codul de acces pentru colegi. Pagina îl cere o singură dată, la începutul
+   sesiunii, iar serverul refuză orice răspuns trimis fără el. Codul nu ține cont de litere mari sau mici. Nu îl
+   scrieți în repo, pentru că repo-ul e public.
 5. **Redeploy.** Variabilele noi intră doar în deploy-urile noi: **Deployments → ⋯ la ultimul → Redeploy**.
 6. **(Opțional) Regiunea funcțiilor.** Alegeți **Settings → Functions → Function Region → Frankfurt (fra1)**, lângă
    baza de date. Funcționează și fără.
@@ -41,7 +46,7 @@ secunde, iar răspunsurile rămân între timp în browser. Pe server, un răspu
    delete from answers where session_id in (select session_id from sessions where evaluator = 'Test');
    delete from sessions where evaluator = 'Test';
    ```
-8. Trimiteți colegilor linkul `https://<proiect>.vercel.app`.
+8. Trimiteți colegilor linkul `https://<proiect>.vercel.app` și, separat, codul de acces.
 
 De acum, orice `git push` pe `main` publică automat o versiune nouă. Dacă se schimbă itemii, rulați
 `python human_eval/build_interface.py`, apoi faceți commit și push.

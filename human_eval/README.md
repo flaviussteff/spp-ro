@@ -5,7 +5,8 @@ Pagina din acest folder strânge răspunsurile colegilor la cei 100 de itemi din
 internet, de server sau de instalare.
 
 Aceeași pagină este publicată și online, pe Vercel, din folderul `web/`. Acolo fiecare item terminat se salvează
-automat într-o bază de date Postgres, iar colegii nu mai trebuie să trimită fișiere. Publicarea și exportul
+automat într-o bază de date Postgres, iar colegii nu mai trebuie să trimită fișiere. Online, prima pagină cere și un
+cod de acces, o singură dată per sesiune. Publicarea și exportul
 rezultatelor sunt descrise în [`web/README.md`](web/README.md).
 
 ## Pentru colegi

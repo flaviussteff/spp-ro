@@ -87,6 +87,9 @@ let blocked = false;    // another tab took the session over
 let mismatch = false;   // the saved session belongs to another version of the items
 let storageOk = true;
 let pendingName = '';
+let pendingCode = '';   // access code typed on the start page (online only; checked by /api/access)
+let startErr = '';
+let starting = false;   // the access code is being checked
 let syncing = false;    // a POST to the API is in flight
 let syncErr = false;    // the last POST failed (retried every SYNC_RETRY_MS)
 let lastSyncTry = 0;
@@ -285,7 +288,7 @@ async function sync() {
   try {
     const r = await fetch(API, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sid, name: st.name, bench: st.bench, startedAt: st.startedAt, finishedAt: fin,
+      body: JSON.stringify({ code: st.code, sid, name: st.name, bench: st.bench, startedAt: st.startedAt, finishedAt: fin,
                              rows: rows.map(r => ({ ...r, mentiuni: (r.mentiuni || '').slice(0, MEN_MAX) })) }),
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -364,6 +367,8 @@ ${API ? `<li>Fiecare răspuns se salvează automat pe server, imediat după Men�
 </ul>
 <div class="form">
 <p><label class="block" for="name">Nume și prenume</label><input type="text" id="name" autocomplete="name" value="${esc(pendingName)}"></p>
+${API ? `<p><label class="block" for="code">Cod de acces</label><input type="text" id="code" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(pendingCode)}"></p>` : ''}
+${startErr ? `<p class="warn">${esc(startErr)}</p>` : ''}
 <p class="note">Folosiți o fereastră obișnuită de browser, nu una privată (incognito): acolo progresul se pierde la închidere.</p>
 ${storageOk ? '' : '<p class="warn">Acest browser nu permite salvarea progresului. Deschideți pagina în Chrome sau Edge.</p>'}
 <button class="primary" id="start" data-act="start" disabled>Începe</button>
@@ -477,8 +482,9 @@ function render() {
   if (clockShouldRun()) startClock(); else stopClock();
   paintClock(); paintSync(); paintCount();
   const s = document.getElementById('start');
-  if (s) s.disabled = pendingName.trim().length < 2;
+  if (s) s.disabled = !canStart();
 }
+function canStart() { return !starting && pendingName.trim().length >= 2 && (!API || pendingCode.trim().length > 0); }
 function paintCount() {
   const m = HAS_DOM && document.getElementById('men'), el = HAS_DOM && document.getElementById('men-count');
   if (m && el) el.textContent = m.value.length;
@@ -491,10 +497,24 @@ function paintClock() {
 
 /* ---------- actions ---------- */
 const ACTS = {
-  start() {
+  async start() {
+    if (!canStart()) return;
     const name = pendingName.trim().replace(/\s+/g, ' ');
-    if (name.length < 2) return;
-    st = { v: 1, bench: BENCH.hash, sid: newSid(), name, base: fileBase(name), startedAt: stamp(), finishedAt: null,
+    let code = null;
+    if (API) {   // online: the access code is checked by the server, once, before the session starts
+      code = pendingCode.trim().toLowerCase();
+      starting = true; startErr = ''; render();
+      try {
+        const r = await fetch('/api/access', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+        if (r.status === 401) startErr = 'Cod de acces greșit.';
+        else if (!r.ok) startErr = `Serverul a răspuns cu o eroare (${r.status}). Încercați din nou peste câteva minute.`;
+      } catch (e) {
+        startErr = 'Nu mă pot conecta la server. Verificați conexiunea la internet și încercați din nou.';
+      }
+      starting = false;
+      if (startErr) { render(); return; }
+    }
+    st = { v: 1, bench: BENCH.hash, sid: newSid(), code, name, base: fileBase(name), startedAt: stamp(), finishedAt: null,
            rows: [], cur: newCur(1), paused: false, pauseReason: null, synced: 0, finishSynced: false };
     save(); render(); window.scrollTo(0, 0);
   },
@@ -539,7 +559,7 @@ const ACTS = {
     inDialog = false;
     if (!ok) { render(); return; }
     try { localStorage.removeItem(KEY); } catch (e) { /* nothing saved anyway */ }
-    st = null; mismatch = false; runStart = null; pendingName = '';
+    st = null; mismatch = false; runStart = null; pendingName = ''; pendingCode = ''; startErr = '';
     render(); window.scrollTo(0, 0);
   },
   takeover() { location.reload(); },
@@ -576,14 +596,14 @@ function init() {
     } else if (e.target.id === 'sure') { st.cur.sigur = e.target.checked; save(); }
   });
   document.addEventListener('input', e => {
-    if (e.target.id === 'name') {
-      pendingName = e.target.value;
+    if (e.target.id === 'name' || e.target.id === 'code') {
+      if (e.target.id === 'name') pendingName = e.target.value; else pendingCode = e.target.value;
       const s = document.getElementById('start');
-      if (s) s.disabled = pendingName.trim().length < 2;
+      if (s) s.disabled = !canStart();
     } else if (e.target.id === 'men' && st && st.cur) { st.cur.mentiuni = e.target.value.slice(0, MEN_MAX); save(); paintCount(); }
   });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.id === 'name') { e.preventDefault(); ACTS.start(); }
+    if (e.key === 'Enter' && (e.target.id === 'name' || e.target.id === 'code')) { e.preventDefault(); ACTS.start(); }
   });
   // hidden = another tab, a refresh, a closed tab or browser, a minimized window
   document.addEventListener('visibilitychange', () => {

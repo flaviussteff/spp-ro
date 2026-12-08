@@ -1,7 +1,8 @@
 // POST /api/answers: the page sends the items finished since its last successful call.
-// Body: { sid, name, bench, startedAt, finishedAt, rows: [{ item, raspuns, sigur, timp_ms, mentiuni, data_ora }] }
+// Body: { code, sid, name, bench, startedAt, finishedAt, rows: [{ item, raspuns, sigur, timp_ms, mentiuni, data_ora }] }
 // An answer is locked once confirmed, so a row the database already has is ignored (retries are harmless).
 import { sql, ensureSchema } from './_db.js';
+import { accessConfigured, codeOk } from './_access.js';
 
 const MEN_MAX = 150;   // same limit as the page (template.html)
 const str = (v, max) => typeof v === 'string' && v.length <= max;
@@ -29,9 +30,11 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ error: 'doar POST' }); }
   if (!sql) return res.status(503).json({ error: 'baza de date nu e conectată (lipsește DATABASE_URL)' });
+  if (!accessConfigured()) return res.status(503).json({ error: 'codul de acces nu e setat (lipsește ACCESS_CODE)' });
 
   let b = req.body;
   if (typeof b === 'string') { try { b = JSON.parse(b); } catch { b = null; } }
+  if (!codeOk(b && b.code)) return res.status(401).json({ error: 'cod de acces greșit' });
   const err = validate(b);
   if (err) return res.status(400).json({ error: err });
 
