@@ -69,3 +69,7 @@ archive/env_backups/
 
 # Word/Excel lock files
 ~$*
+
+# human_eval/web: Vercel deploy folder (dependencies and local Vercel link are not tracked)
+node_modules/
+.vercel/

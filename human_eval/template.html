@@ -76,6 +76,9 @@ const GAP_MS = 10000;              // a longer gap between ticks = computer asle
 const CSV_COLS = ['evaluator', 'item', 'raspuns', 'sigur', 'timp_secunde', 'mentiuni', 'data_ora'];
 const LETTERS = ['A', 'B', 'C', 'D'];
 const HAS_DOM = typeof document !== 'undefined';
+// served over http(s) (Vercel): every finished item is also sent to the database; opened from disk: files at the end only
+const API = HAS_DOM && /^https?:$/.test(location.protocol) ? '/api/answers' : null;
+const SYNC_RETRY_MS = 15000;
 
 let st = null;          // the saved session
 let runStart = null;    // performance.now() of the last fold while the clock runs; null = clock stopped
@@ -83,6 +86,9 @@ let blocked = false;    // another tab took the session over
 let mismatch = false;   // the saved session belongs to another version of the items
 let storageOk = true;
 let pendingName = '';
+let syncing = false;    // a POST to the API is in flight
+let syncErr = false;    // the last POST failed (retried every SYNC_RETRY_MS)
+let lastSyncTry = 0;
 
 /* ---------- formatting ---------- */
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -101,6 +107,12 @@ function fileBase(name) {
 }
 function totalMs(rows) { return rows.reduce((a, r) => a + r.timp_ms, 0); }
 function nItems() { return ITEMS ? ITEMS.length : 0; }
+// Romanian counts: "un răspuns", "3 răspunsuri", "20 de răspunsuri"
+function cnt(n, one, many) { return n === 1 ? `un ${one}` : `${n} ${n % 100 >= 20 || (n && n % 100 === 0) ? 'de ' : ''}${many}`; }
+function newSid() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
+}
 
 /* ---------- CSV: one row per item, the evaluator's name on every row (the files of several raters concatenate) ---------- */
 function csvCell(v) {
@@ -224,8 +236,19 @@ function docxBytes(s) {
 
 /* ---------- session ---------- */
 function newCur(item) { return { item, phase: 'answer', elapsedMs: 0, raspuns: '', sigur: false, mentiuni: '', confirmedAt: null }; }
+// id of this browser tab: sessionStorage survives a refresh of the tab, but differs between tabs. Every save is stamped
+// with it, so the late "storage" event from this tab's previous page (a refresh) is not mistaken for another window.
+const TAB_ID = (() => {
+  if (!HAS_DOM) return 'node';
+  try {
+    let t = sessionStorage.getItem(KEY + ':tab');
+    if (!t) { t = newSid(); sessionStorage.setItem(KEY + ':tab', t); }
+    return t;
+  } catch (e) { return newSid(); }
+})();
 function save() {
   if (!st || blocked || mismatch) return;
+  st.writer = TAB_ID;
   try { localStorage.setItem(KEY, JSON.stringify(st)); storageOk = true; } catch (e) { storageOk = false; }
 }
 function loadState() { try { const s = localStorage.getItem(KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
@@ -249,6 +272,48 @@ function tick() {
 function pause(reason) {
   if (!st || !st.cur || st.paused || st.finishedAt || blocked || mismatch) return;
   stopClock(); st.paused = true; st.pauseReason = reason; save(); render();
+}
+
+/* ---------- server: rows st.rows[st.synced..] are not yet in the database; the API ignores rows it already has ---------- */
+function needsSync() { return !!(API && st && !blocked && !mismatch && ((st.synced || 0) < st.rows.length || (st.finishedAt && !st.finishSynced))); }
+async function sync() {
+  if (!needsSync() || syncing) return;
+  syncing = true; lastSyncTry = Date.now();
+  const sid = st.sid, from = st.synced || 0, rows = st.rows.slice(from), fin = st.finishedAt;
+  try {
+    const r = await fetch(API, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid, name: st.name, bench: st.bench, startedAt: st.startedAt, finishedAt: fin, rows }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (st && st.sid === sid) {
+      st.synced = Math.max(st.synced || 0, from + rows.length);
+      if (fin) st.finishSynced = true;
+      save();
+    }
+    syncErr = false;
+  } catch (e) {
+    syncErr = true;
+  } finally {
+    syncing = false; paintSync();
+  }
+}
+function syncText() {
+  if (!API || !st) return '';
+  const n = st.rows.length, left = n - Math.min(st.synced || 0, n);
+  if (!needsSync()) {
+    if (!n) return '';
+    return st.finishedAt ? `Toate cele ${cnt(n, 'răspuns', 'răspunsuri')} sunt salvate pe server. Puteți închide pagina.`
+                         : `${n === 1 ? 'Răspunsul e salvat' : `Toate cele ${cnt(n, 'răspuns', 'răspunsuri')} sunt salvate`} pe server.`;
+  }
+  if (syncErr) return `Nu am putut trimite pe server ${cnt(left, 'răspuns', 'răspunsuri')}; reîncerc automat. Până atunci rămân salvate în acest browser.` +
+    (st.finishedAt ? ' Nu închideți pagina. Dacă mesajul nu dispare, descărcați fișierele de mai jos și trimiteți-le persoanei care v-a dat chestionarul.' : '');
+  return `Se trimit pe server ${cnt(left, 'răspuns', 'răspunsuri')}…` + (st.finishedAt ? ' Nu închideți pagina încă.' : '');
+}
+function paintSync() {
+  if (!HAS_DOM) return;
+  const t = syncText();
+  for (const el of document.querySelectorAll('.sync')) { el.textContent = t; el.classList.toggle('warn', syncErr && needsSync()); }
 }
 
 /* ---------- files: produced once, after item 100 ---------- */
@@ -275,7 +340,8 @@ function barHtml() {
 }
 function footHtml() {
   const warn = storageOk ? '' : ' <span class="warn">Atenție: browserul nu permite salvarea progresului, așa că o închidere a paginii îl pierde. Folosiți Chrome sau Edge, într-o fereastră obișnuită.</span>';
-  return `<footer>Progresul se salvează automat în acest browser după fiecare pas. Fișierele cu rezultate se descarcă la final, după itemul ${nItems()}.${warn}</footer>`;
+  const where = API ? 'Fiecare item terminat se trimite și pe server.' : `Fișierele cu rezultate se descarcă la final, după itemul ${nItems()}.`;
+  return `<footer>Progresul se salvează automat în acest browser după fiecare pas. ${where} <span class="sync"></span>${warn}</footer>`;
 }
 
 function screenStart() {
@@ -290,7 +356,8 @@ function screenStart() {
 <li>Apoi itemul apare din nou, cu câmpul <b>Mențiuni</b>, unde puteți nota, opțional, observații despre formularea situației sau a variantelor (de exemplu „B și D la fel de bune”, „niciuna nu e potrivită”, „text neclar”). Nu corectați textul: eventualele greșeli de exprimare fac parte din item.</li>
 <li>Se măsoară timpul de la apariția itemului până la confirmarea răspunsului. Timpul petrecut la Mențiuni nu se numără.</li>
 <li>Puteți apăsa oricând <b>Pauză</b>: timpul se oprește, iar itemul se ascunde până reveniți. Pauza se pune și singură dacă schimbați tab-ul, dați refresh sau închideți pagina; la redeschidere continuați de la itemul la care ați rămas.</li>
-<li>La final, după itemul ${n}, se descarcă două fișiere cu răspunsurile: un CSV și un document Word.</li>
+${API ? `<li>Fiecare răspuns se salvează automat pe server, imediat după Mențiuni. La final nu trebuie să trimiteți nimic.</li>`
+      : `<li>La final, după itemul ${n}, se descarcă două fișiere cu răspunsurile: un CSV și un document Word.</li>`}
 </ul>
 <div class="form">
 <p><label class="block" for="name">Nume și prenume</label><input type="text" id="name" autocomplete="name" value="${esc(pendingName)}"></p>
@@ -367,9 +434,12 @@ function screenEnd() {
   return `<main>
 <h1>Gata. Mulțumesc, ${esc(st.name)}!</h1>
 <p>Ați răspuns la toți cei ${n} de itemi. Timp total de răspuns: <b>${fmtDur(t)}</b> (în medie ${fmtDur(n ? t / n : 0)} pe item, fără pauze și fără Mențiuni). Itemi marcați „sigur”: ${sure} din ${n}. Itemi cu mențiuni: ${men}.</p>
-<p>Fișierele <b>${esc(st.base)}.csv</b> și <b>${esc(st.base)}.docx</b> s-au descărcat (de obicei în folderul Descărcări / Downloads). Dacă nu le găsiți, descărcați-le din nou:</p>
+${API ? `<p class="sync"></p>
+<p>Dacă vreți o copie a răspunsurilor pentru dumneavoastră:</p>
+<p><button data-act="dlcsv">Descarcă CSV</button> &nbsp; <button data-act="dldocx">Descarcă Word</button></p>`
+: `<p>Fișierele <b>${esc(st.base)}.csv</b> și <b>${esc(st.base)}.docx</b> s-au descărcat (de obicei în folderul Descărcări / Downloads). Dacă nu le găsiți, descărcați-le din nou:</p>
 <p><button class="primary" data-act="dlcsv">Descarcă CSV</button> &nbsp; <button class="primary" data-act="dldocx">Descarcă Word</button></p>
-<p>Trimiteți cele două fișiere persoanei care v-a dat chestionarul.</p>
+<p>Trimiteți cele două fișiere persoanei care v-a dat chestionarul.</p>`}
 <p class="small muted" style="margin-top:2.5rem">Răspunsurile rămân în acest browser până începeți o sesiune nouă. <button class="link" data-act="newsession">Sesiune nouă</button></p>
 </main>`;
 }
@@ -399,7 +469,7 @@ function render() {
   else html = screenMentions();
   document.getElementById('app').innerHTML = html;
   if (clockShouldRun()) startClock(); else stopClock();
-  paintClock();
+  paintClock(); paintSync();
   const s = document.getElementById('start');
   if (s) s.disabled = pendingName.trim().length < 2;
 }
@@ -414,8 +484,8 @@ const ACTS = {
   start() {
     const name = pendingName.trim().replace(/\s+/g, ' ');
     if (name.length < 2) return;
-    st = { v: 1, bench: BENCH.hash, name, base: fileBase(name), startedAt: stamp(), finishedAt: null,
-           rows: [], cur: newCur(1), paused: false, pauseReason: null };
+    st = { v: 1, bench: BENCH.hash, sid: newSid(), name, base: fileBase(name), startedAt: stamp(), finishedAt: null,
+           rows: [], cur: newCur(1), paused: false, pauseReason: null, synced: 0, finishSynced: false };
     save(); render(); window.scrollTo(0, 0);
   },
   pause() { pause('manual'); },
@@ -443,8 +513,9 @@ const ACTS = {
     if (c.item >= nItems()) { st.cur = null; st.finishedAt = stamp(); }
     else st.cur = newCur(c.item + 1);
     save();
-    if (st.finishedAt) { downloadCsv(); downloadDocx(); }
+    if (st.finishedAt && !API) { downloadCsv(); downloadDocx(); }
     render(); window.scrollTo(0, 0);
+    sync();
   },
   dlcsv() { downloadCsv(); },
   dldocx() { downloadDocx(); },
@@ -471,6 +542,8 @@ function init() {
   if (saved && saved.bench !== BENCH.hash) { st = saved; mismatch = true; }
   else if (saved) {
     st = saved;
+    if (!st.sid) st.sid = newSid();               // a session started before the server version
+    if (typeof st.synced !== 'number') st.synced = 0;
     // a refresh or a closed tab always comes back paused: the item stays hidden and the clock stopped until "Continuă"
     if (!st.finishedAt) { st.paused = true; st.pauseReason = 'reopen'; save(); }
   }
@@ -506,10 +579,15 @@ function init() {
   window.addEventListener('pagehide', () => { if (clockShouldRun()) pause('auto'); else save(); });
   window.addEventListener('storage', e => {
     if (e.key !== KEY || blocked) return;
+    let w = null;
+    try { w = e.newValue ? JSON.parse(e.newValue).writer : null; } catch (err) { /* not ours */ }
+    if (w === TAB_ID) return;   // written by this tab's previous page, before a refresh
     runStart = null; blocked = true; render();
   });
+  window.addEventListener('online', () => sync());
   render();
-  setInterval(tick, TICK_MS);
+  sync();
+  setInterval(() => { tick(); if (needsSync() && !syncing && Date.now() - lastSyncTry > SYNC_RETRY_MS) sync(); }, TICK_MS);
 }
 if (HAS_DOM) init();
 </script>

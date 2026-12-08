@@ -4,6 +4,10 @@ Pagina din acest folder strânge răspunsurile colegilor la cei 100 de itemi din
 `evals/benchmark spp 100 items (fara 2.1).docx`. E un singur fișier, `index.html`, cu itemii incluși: nu are nevoie de
 internet, de server sau de instalare.
 
+Aceeași pagină este publicată și online, pe Vercel, din folderul `web/`. Acolo fiecare item terminat se salvează
+automat într-o bază de date Postgres, iar colegii nu mai trebuie să trimită fișiere. Publicarea și exportul
+rezultatelor sunt descrise în [`web/README.md`](web/README.md).
+
 ## Pentru colegi
 
 1. Deschideți `index.html` cu dublu-click, în **Chrome** sau **Edge**, într-o fereastră obișnuită (nu privată/incognito).
@@ -56,5 +60,5 @@ python human_eval/build_interface.py
 ```
 
 Scriptul citește docx-ul cu biblioteca standard, verifică 100 de itemi cu exact patru variante A–D și rescrie
-`index.html`. Textul itemilor rămâne neschimbat. Pagina reține versiunea setului: un browser care are o sesiune
+`index.html` și `web/index.html` (versiunea online; un `git push` o publică). Textul itemilor rămâne neschimbat. Pagina reține versiunea setului: un browser care are o sesiune
 începută pe altă versiune spune asta, în loc să amestece răspunsurile.

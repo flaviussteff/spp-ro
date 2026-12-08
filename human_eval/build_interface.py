@@ -13,7 +13,8 @@ The text is kept exactly as in the document (only leading/trailing spaces are tr
 reach the raters exactly as the evaluated models receive them.
 
 The items are embedded in template.html (placeholders /*__ITEMS__*/null and /*__BENCH__*/null), so index.html
-works from a double-click, offline, with nothing to install. The page keys its saved progress on a hash of the
+works from a double-click, offline, with nothing to install. The same page is written to web/index.html, the folder
+deployed on Vercel: served over https it also sends every finished item to web/api/answers (Postgres). The page keys its saved progress on a hash of the
 items: if the document changes, a browser that holds an older session is told so instead of mixing the two sets.
 """
 from __future__ import annotations
@@ -31,7 +32,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DEFAULT_DOCX = ROOT / "evals" / "benchmark spp 100 items (fara 2.1).docx"
 TEMPLATE = HERE / "template.html"
-OUT = HERE / "index.html"
+OUT = HERE / "index.html"          # opened from disk: files are downloaded at the end
+WEB_OUT = HERE / "web" / "index.html"  # deployed on Vercel: answers also go to the database (web/api)
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 HEAD_RE = re.compile(r"^Itemul\s+(\d+)$")
@@ -110,7 +112,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--docx", default=str(DEFAULT_DOCX))
     ap.add_argument("--expect", type=int, default=100, help="numărul de itemi așteptat (0 = oricâți)")
-    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--out", default=None, help=f"implicit: {OUT.name} și web/{WEB_OUT.name}")
     args = ap.parse_args()
 
     docx = Path(args.docx)
@@ -128,8 +130,12 @@ def main():
         if tpl.count(ph) != 1:
             raise SystemExit(f"template.html: placeholderul {ph} trebuie să apară exact o dată")
     html = tpl.replace("/*__ITEMS__*/null", js_json(items)).replace("/*__BENCH__*/null", js_json(bench))
-    Path(args.out).write_text(html, encoding="utf-8")
-    print(f"{len(items)} itemi din {docx.name} -> {args.out}  (versiune {bench['hash']}, {len(html.encode('utf-8')) // 1024} KB)")
+    outs = [Path(args.out)] if args.out else [OUT, WEB_OUT]
+    for out in outs:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(html, encoding="utf-8")
+    shown = ", ".join(str(o) for o in outs)
+    print(f"{len(items)} itemi din {docx.name} -> {shown}  (versiune {bench['hash']}, {len(html.encode('utf-8')) // 1024} KB)")
 
 
 if __name__ == "__main__":
