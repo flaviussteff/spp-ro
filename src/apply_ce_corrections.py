@@ -11,8 +11,9 @@ Writes to BOTH places, so the corrections survive a finalize:
   - data/eval/ce_build/items.jsonl          (the build state, order before rebalancing)
 Keeps a .bak copy of each file and writes a log of the changes. Uses neither the API nor the GPU.
 
-After removals:  py src\\build_constitution_eval.py --stage finalize   (rebuilds the final set from the build state; removed items
-                 are replaced by the next "pass" candidates of the same article, if any; otherwise the article keeps fewer items)
+Removals take effect at once (the final set is rewritten without the removed items). Optionally, after removals:
+                 py src\\build_constitution_eval.py --stage finalize   (rebuilds the final set from the build state; removed items
+                 are replaced by the next "pass" candidates of the same article, if any; those were never manually reviewed)
 Then always:     py src\\build_constitution_eval.py --stage review     (the HTML page)
 Optional:        py src\\build_constitution_eval.py --stage verify     (recomputes the validity table on the corrected text; ~1 h, API ~ $2)
 """
@@ -115,7 +116,8 @@ def main():
             f.write(json.dumps({"when": stamp, "id": item_id, "field": "elimina", "reason": why}, ensure_ascii=False) + "\n")
     print(f"scris: {OUT_FILE} ({len(kept)} itemi) și {STATE_FILE}; copii .{stamp}.bak; jurnal {LOG_FILE}")
     if removed:
-        print("ai eliminat itemi: rulează  py src\\build_constitution_eval.py --stage finalize  ca să refaci setul final cu înlocuitori")
+        print("ai eliminat itemi: setul final are acum mai puțini itemi. Opțional,  py src\\build_constitution_eval.py --stage finalize  "
+              "completează articolele cu candidați NErevizuiți (revizuiește-i și scorează din nou dacă faci asta)")
     print("apoi:  py src\\build_constitution_eval.py --stage review")
 
 

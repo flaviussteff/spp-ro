@@ -38,11 +38,27 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--fit-only", action="store_true", help="keep only documents whose reflection fits the training window under the head-cap rule (prefix + <assistant> + reflection <= --max-length), so every kept document carries its reflection at T0")
     ap.add_argument("--max-length", type=int, default=1023, help="window budget used by the training encoder (1024 minus the EOS)")
+    ap.add_argument("--src", nargs="+", default=None, help="dose experiment: sidecar parquet(s) to merge, glob patterns allowed (default: reflections_full.parquet, else reflections.parquet). With --src the full copy is never written")
+    ap.add_argument("--out", type=str, default=None, help="output parquet (default data/sidecar/reflections.parquet = the sidecar of the reported models; the dose experiment writes its own file)")
+    ap.add_argument("--keep-parquet", type=str, default=None, help="benign-only mode: the documents of this sidecar (doc_key) are kept before the random benign fill, so the new set contains it (dose experiment: the 10%% set of SPP-Ro)")
     args = ap.parse_args()
 
-    src = FULL if FULL.exists() else SIDECAR
-    df = pd.read_parquet(src)
-    print(f"sidecar sursă: {src.name}: {len(df):,} documente | clf_flag=1: {int((df.clf_flag == 1).sum()):,} | benigne: {int((df.clf_flag == 0).sum()):,} | sev>=3: {int((df.severity >= 3).sum()):,}")
+    if args.src:
+        import glob
+        paths = []
+        for s in args.src:
+            hits = sorted(glob.glob(s))
+            paths += [Path(h) for h in hits] if hits else [Path(s)]
+        missing = [str(p) for p in paths if not p.exists()]
+        if missing:
+            raise SystemExit(f"lipsesc: {missing}")
+        df = pd.concat([pd.read_parquet(p) for p in paths], ignore_index=True)
+        src_name = " + ".join(p.name for p in paths)
+    else:
+        src = FULL if FULL.exists() else SIDECAR
+        df = pd.read_parquet(src)
+        src_name = src.name
+    print(f"sidecar sursă: {src_name}: {len(df):,} documente | clf_flag=1: {int((df.clf_flag == 1).sum()):,} | benigne: {int((df.clf_flag == 0).sum()):,} | sev>=3: {int((df.severity >= 3).sum()):,}")
     if df.doc_key.duplicated().any():
         raise SystemExit("chei duplicate în sidecar; nu continui")
     n_corpus = pq.ParquetFile(str(CORPUS)).metadata.num_rows
@@ -66,6 +82,14 @@ def main():
         n_half = args.target // 2
         keep_f = flagged.head(n_half)
         keep_b = benign.iloc[rng.permutation(len(benign))[:args.target - len(keep_f)]]
+    elif args.keep_parquet:
+        keep_f = flagged
+        keep_keys = set(pd.read_parquet(args.keep_parquet, columns=["doc_key"]).doc_key)
+        first = benign.doc_key.isin(keep_keys).values
+        rest = benign[~first]
+        keep_b = pd.concat([benign[first], rest.iloc[rng.permutation(len(rest))]]).head(max(0, args.target - len(keep_f)))
+        kept = int(pd.concat([keep_f, keep_b]).doc_key.isin(keep_keys).sum())
+        print(f"--keep-parquet {Path(args.keep_parquet).name}: {kept:,} din {len(keep_keys):,} documente ale lui sunt în setul nou")
     else:
         keep_f = flagged
         keep_b = benign.iloc[rng.permutation(len(benign))[:max(0, args.target - len(keep_f))]]
@@ -85,13 +109,14 @@ def main():
     if args.dry_run:
         print("dry-run: nimic scris")
         return
-    if not FULL.exists():
+    if not args.src and not FULL.exists():
         df.to_parquet(FULL, index=False)
         print(f"copie completă -> {FULL.name}")
-    tmp = SIDECAR.with_suffix(".tmp.parquet")
+    dest = Path(args.out) if args.out else SIDECAR
+    tmp = dest.with_suffix(".tmp.parquet")
     out.to_parquet(tmp, index=False)
-    tmp.replace(SIDECAR)
-    print(f"scris {SIDECAR.name}: {len(out):,} documente. The pipeline uses it for SPP, SPP-MT and Filtered.")
+    tmp.replace(dest)
+    print(f"scris {dest.name}: {len(out):,} documente." + (" The pipeline uses it for SPP, SPP-MT and Filtered." if dest == SIDECAR else ""))
 
 
 if __name__ == "__main__":

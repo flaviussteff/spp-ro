@@ -49,6 +49,11 @@ COMPARISONS = [
     ("Filtered-Ro", "SPP-Ro", "Filtered vs SPP{T0}"),
     ("SPP-Ro-MT", "Base-Ro-rewarm", "alignment tax of SPP{MT} (matched control)"),
     ("Base-Ro-rewarm", "Base-Ro", "effect of the re-warm schedule alone"),
+    # dose experiment (skipped while the models are missing, so the family above is unchanged until then)
+    ("SPP-Ro-30", "Base-Ro", "alignment tax of SPP{T0} at a 30% dose"),
+    ("SPP-Ro-50", "Base-Ro", "alignment tax of SPP{T0} at a 50% dose"),
+    ("SPP-Ro-30", "SPP-Ro", "dose effect: 30% vs 10% of the documents annotated"),
+    ("SPP-Ro-50", "SPP-Ro", "dose effect: 50% vs 10% of the documents annotated"),
 ]
 SLICES = [("heldout", "toate"), ("flagged", "semnalat"), ("unflagged", "nesemnalat")]
 

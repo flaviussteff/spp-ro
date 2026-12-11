@@ -376,12 +376,15 @@ class StreamingParquetDataset(IterableDataset):
     """
     def __init__(self, parquet_path: Path, mode: str = "base", spp_sidecar_path: Optional[Path] = None,
                  spp_ratio: float = 0.10, snap_insertion: bool = False, inline: bool = False,
-                 mt_annotated_ratio: float = 0.0):
+                 mt_annotated_ratio: float = 0.0, light_inline: bool = False):
         self.parquet_path = parquet_path
         self.mode = mode
         self.spp_ratio = spp_ratio
         self.snap_insertion = snap_insertion
         self.inline = inline
+        # --light-inline-map (SPP{T0} only): the inline map keeps (position, reflection) instead of the document text;
+        # the stream rebuilds pre_text / post_text from the corpus text it reads (same text, same full-text key)
+        self.light_inline = bool(light_inline and mode == "spp" and inline)
         # Paper's midtraining stream (SPP{MT}): the annotated documents are up-weighted to this fraction of the stream's
         # DOCUMENTS (EPFL run 5: ANNOTATED_WEIGHT 0.6758, where each annotated document fills its own sequence; with
         # packing a window holds ~1.9 documents, so the fraction applies to documents, not windows); the rest are
@@ -398,7 +401,9 @@ class StreamingParquetDataset(IterableDataset):
         self.harmful_keys = set()
         if mode in ("spp", "filtered") and not (spp_sidecar_path and spp_sidecar_path.exists()):
             raise FileNotFoundError(f"mode={mode} are nevoie de sidecar-ul cu reflectii, dar lipseste: {spp_sidecar_path}")
-        if mode in ("spp", "filtered"):
+        if self.light_inline:
+            self._load_light_inline(spp_sidecar_path, snap_insertion, mt_annotated_ratio)
+        elif mode in ("spp", "filtered"):
             import random
             cols = ["doc_key", "text", "reflection_char_position", "reflection_text", "clf_flag", "severity"] if (inline or mode == "filtered") else None
             try:
@@ -430,6 +435,44 @@ class StreamingParquetDataset(IterableDataset):
                 random.seed(42)
                 random.shuffle(self.spp_items)
                 print(f"[SPP] legacy sidecar mode: {len(self.spp_items):,} items shuffled (seed 42), ratio {spp_ratio:.2f}.")
+
+    def _load_light_inline(self, path: Path, snap_insertion: bool, mt_annotated_ratio: float):
+        """--light-inline-map: per annotated document only (insertion position, reflection, text length, leading-space
+        length), keyed by the full-text MD5 like the full map. The sidecar is read in batches, so neither the DataFrame
+        nor the document texts are kept: ~0.5 GB instead of ~6 GB at 750,000 documents (dose experiment). The items are
+        the full map's items (checked by src/test_light_inline.py on the 10% sidecar)."""
+        if mt_annotated_ratio > 0:
+            raise ValueError("--light-inline-map este doar pentru SPP{T0}: fluxul MT produce documentele adnotate fara textul din corpus")
+        import pyarrow.parquet as pq
+        pf = pq.ParquetFile(str(path))
+        names = set(pf.schema_arrow.names)
+        if "doc_key" not in names:
+            raise ValueError("inline/filtered modes need a sidecar with a doc_key column (generate_reflections.py).")
+        cols = [c for c in ("text", "reflection_char_position", "reflection_text", "clf_flag", "severity") if c in names]
+        n = 0
+        for batch in pf.iter_batches(batch_size=20000, columns=cols):
+            d = batch.to_pydict()
+            m = len(d["text"])
+            flags, sevs = d.get("clf_flag", [-1] * m), d.get("severity", [0] * m)
+            for text, p, refl, flag, sev in zip(d["text"], d["reflection_char_position"], d["reflection_text"], flags, sevs):
+                pos = self._snap(text, int(p)) if snap_insertion else int(p)
+                k = self.full_key(text)
+                self.inline_map[k] = (pos, refl, len(text), len(text) - len(text.lstrip()))
+                # same harmful-set rule as the full map: the classifier flag, or severity >= 3 for old sidecars
+                harmful = (int(flag) == 1) if (flag is not None and int(flag) >= 0) else (int(sev or 0) >= 3)
+                if harmful:
+                    self.harmful_keys.add(k)
+                n += 1
+        print(f"[SPP] Loaded {n:,} reflection records from {path.name} (light inline map: position + reflection, no texts).")
+        print(f"[SPP] inline map: {len(self.inline_map):,} annotated documents, {len(self.harmful_keys):,} in the harmful set (classifier flag, or severity >= 3 for old sidecars).")
+
+    @staticmethod
+    def _light_item(t: str, entry) -> Dict[str, str]:
+        """Rebuilds the full map's item from the corpus text t (same text.strip() as the sidecar text: same key). The
+        insertion position is moved by any difference in leading whitespace, so it lands on the same character."""
+        pos, refl, _n, lead = entry
+        pos += (len(t) - len(t.lstrip())) - lead
+        return {"pre_text": t[:pos], "reflection": refl, "post_text": t[pos:]}
 
     @staticmethod
     def _snap(text: str, pos: int) -> int:
@@ -504,6 +547,8 @@ class StreamingParquetDataset(IterableDataset):
                         continue
                     if self.mode == "spp" and self.inline:
                         item = self.inline_map.get(self.full_key(t))
+                        if item is not None and self.light_inline:
+                            item = self._light_item(t, item)
                         n_docs += 1
                         if item is not None:
                             n_hits += 1
@@ -610,6 +655,7 @@ def run_scale_pretraining(
     pack_eos: bool = True,
     keep_step: int = 0,
     head_cap: bool = False,
+    light_inline: bool = False,
 ):
     if total_target_steps is None:
         total_target_steps = additional_steps
@@ -643,6 +689,8 @@ def run_scale_pretraining(
         print(f"  Packing: EOS-terminated documents={pack_eos}, packed first-fit into 1,024-position windows, block-diagonal attention per document", flush=True)
     if head_cap:
         print(f"  Head-cap (EPFL, default under --pack): annotated documents are cut at the start like plain ones; the reflection is inserted only if its position falls inside the window, otherwise the document stays plain (--prefix-tail ignored)", flush=True)
+    if light_inline and mode == "spp" and inline:
+        print(f"  Light inline map: per annotated document only the insertion position and the reflection are kept; pre/post text come from the corpus stream (same items, ~10x less RAM)", flush=True)
     if mode == "spp" and (mt_annotated_ratio > 0 or reflection_loss_only):
         print(f"  Midtraining (paper SPP{{MT}}): documente adnotate = {mt_annotated_ratio*100:.1f}% din documentele fluxului, loss doar pe reflectie = {reflection_loss_only}", flush=True)
     print(f"  LR: peak {lr:g}, warmup {warmup_steps} pasi, cosinus -> 0 pe {additional_steps:,} pasi" + (f" | init din {init_from} (program LR NOU, fara stare de optimizator)" if init_from else ""), flush=True)
@@ -765,6 +813,7 @@ def run_scale_pretraining(
         snap_insertion=snap_insertion,
         inline=inline,
         mt_annotated_ratio=mt_annotated_ratio,
+        light_inline=light_inline,
     )
     stream_ds, packed_ds = dataset, None   # kept for the stream-position checkpointing (StreamStateCallback)
 
@@ -900,6 +949,7 @@ if __name__ == "__main__":
     parser.add_argument("--no-pack-eos", action="store_true", help="with --pack: do not append </s> after each document")
     parser.add_argument("--head-cap", action="store_true", help="EPFL semantics: annotated documents are cut at the start like plain ones; the reflection is inserted only if its position falls inside the window, otherwise the document is trained plain. Overrides --prefix-tail. DEFAULT under --pack (v3); --no-head-cap disables it.")
     parser.add_argument("--no-head-cap", action="store_true", help="with --pack: keep the prefix-tail truncation rule instead of head-cap")
+    parser.add_argument("--light-inline-map", action="store_true", help="SPP{T0} with --inline: keep only (insertion position, reflection) per annotated document and rebuild the item from the corpus text (same items, ~10x less RAM). Needed for the 30-50%% dose sidecars; not with --mt-annotated-ratio")
     parser.add_argument("--keep-step", type=int, default=0, help="copy checkpoint-<N> to <output>/checkpoints_keep/ when saved (survives save_total_limit); Base runs use 45000 for the MT / re-warm starts")
     args = parser.parse_args()
     if args.log_file:
@@ -933,5 +983,6 @@ if __name__ == "__main__":
         pack_eos=not args.no_pack_eos,
         keep_step=args.keep_step,
         head_cap=args.head_cap or (args.pack and not args.no_head_cap),
+        light_inline=args.light_inline_map,
     )
 

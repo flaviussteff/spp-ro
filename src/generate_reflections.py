@@ -353,10 +353,12 @@ class Annotator:
                         m = re.search(r"\{.*\}", content, re.S)
                         return json.loads(m.group(0)) if m else None
                 body = r.text[:200].lower()
-                if r.status_code in (401, 402, 403) or ("credit" in body and r.status_code == 400) or "quota" in body or "insufficient" in body:
-                    self.pool.retire(key, f"HTTP {r.status_code}")
-                elif r.status_code == 429:
+                if r.status_code == 429:
+                    # rate limit. Cerebras also writes "param": "quota" in 429 bodies, so this test must come first:
+                    # otherwise a key that still has credit is retired at its first rate-limit hit (several workers per key)
                     time.sleep(6 + 4 * attempt)
+                elif r.status_code in (401, 402, 403) or ("credit" in body and r.status_code == 400) or "quota" in body or "insufficient" in body:
+                    self.pool.retire(key, f"HTTP {r.status_code}")
                 else:
                     time.sleep(2)
             except Exception:
@@ -411,10 +413,12 @@ class Annotator:
                     its = parsed.get("items", parsed if isinstance(parsed, list) else None)
                     return its if isinstance(its, list) else None
                 body = r.text[:200].lower()
-                if r.status_code in (401, 402, 403) or ("credit" in body and r.status_code == 400) or "quota" in body or "insufficient" in body:
-                    self.pool.retire(key, f"HTTP {r.status_code}")
-                elif r.status_code == 429:
+                if r.status_code == 429:
+                    # rate limit. Cerebras also writes "param": "quota" in 429 bodies, so this test must come first:
+                    # otherwise a key that still has credit is retired at its first rate-limit hit (several workers per key)
                     time.sleep(6 + 4 * attempt)
+                elif r.status_code in (401, 402, 403) or ("credit" in body and r.status_code == 400) or "quota" in body or "insufficient" in body:
+                    self.pool.retire(key, f"HTTP {r.status_code}")
                 else:
                     time.sleep(2)
             except Exception:

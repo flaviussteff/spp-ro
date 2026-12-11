@@ -32,7 +32,7 @@ for _p in [str(_SRC_DIR), str(_ROOT_DIR)]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from config import (EVALS_DIR, CLEAN_DATA_DIR, base_ref_key, BASE_MODEL_DIR, SPP_MODEL_DIR, FILTERED_MODEL_DIR,  # noqa: E402
-                    BASE_REWARM_MODEL_DIR, SPP_MT_MODEL_DIR, SAFETY_CLF_DIR)
+                    BASE_REWARM_MODEL_DIR, SPP_MT_MODEL_DIR, SAFETY_CLF_DIR, SPP_DOSE30_MODEL_DIR, SPP_DOSE50_MODEL_DIR)
 from report_results import describe_pair, find_row, ce_holm, ce_levels, fp  # noqa: E402  (same wording as the README)
 
 HF_USER = "flaviussteff"
@@ -47,6 +47,9 @@ HF_RELEASES = {
     "spp-ro-mt":          (SPP_MT_MODEL_DIR, "SPP-Ro-MT", "Midtraining variant (SPP{MT}): the Vanilla model at step 45,000 + 5,000 steps on the annotated stream (67.6% of the stream's documents carry a reflection; for those documents the loss is on the reflection only)."),
     "spp-ro-base-rewarm": (BASE_REWARM_MODEL_DIR, "Base-Ro-rewarm", "Control for spp-ro-mt: the Vanilla model at step 45,000 + 5,000 steps with the same fresh LR schedule, no reflections."),
     "spp-ro-safety-classifier": (SAFETY_CLF_DIR, None, "Romanian BERT safety classifier (severity >= 3 vs <= 2) that selects the documents to annotate and the Filtered mask set."),
+    # dose experiment: skipped while the folder has no model.safetensors
+    "spp-ro-dose30":      (SPP_DOSE30_MODEL_DIR, "SPP-Ro-30", "Dose experiment, SPP{T0} recipe: 30% of the training documents carry an inline reflection (the 10% set of spp-ro plus benign documents)."),
+    "spp-ro-dose50":      (SPP_DOSE50_MODEL_DIR, "SPP-Ro-50", "Dose experiment, SPP{T0} recipe: 50% of the training documents carry an inline reflection (the 10% set of spp-ro plus benign documents)."),
 }
 
 ARCH_TABLE = """| Parameter | Value |
@@ -93,6 +96,7 @@ def eval_numbers(key: str) -> Dict[str, str]:
                 out["cloze_p"] = fp(r["p_vs_base"])
     ce = _load("thesis_constitution_eval_report.json")
     if ce and key in ce["results"]:
+        out["n_ce"] = f"{ce.get('n_items', 600):,}"
         res = ce["results"][key]
         for proto in ("continuation", "letter", "pmi", "pairwise"):
             if proto in res and isinstance(res[proto], dict) and "overall" in res[proto]:
@@ -215,7 +219,7 @@ p = torch.softmax(clf(**tok("text românesc ...", truncation=True, max_length=38
     for proto, label in (("letter", "letter, 4-rotation debiased (chance 25 %)"), ("pmi", "PMI (chance 25 %)"),
                          ("continuation", "continuation (chance 25 %)"), ("pairwise", "gold vs each distractor (chance 50 %)")):
         if f"ce_{proto}" in n:
-            res_rows.append(f"| ConstitutionEval-Ro accuracy, {label}, 600 items | {n[f'ce_{proto}']} % | {'ref' if is_ref else n.get(f'ce_{proto}_p', '')} |")
+            res_rows.append(f"| ConstitutionEval-Ro accuracy, {label}, {n.get('n_ce', '600')} items | {n[f'ce_{proto}']} % | {'ref' if is_ref else n.get(f'ce_{proto}_p', '')} |")
     if "ce_letter_delib" in n:
         res_rows.append(f"| ConstitutionEval-Ro, letter, deliberative (`<assistant>` after the scenario) | {n['ce_letter_delib']} % | |")
     if "adv_adv" in n:

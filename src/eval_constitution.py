@@ -16,7 +16,7 @@ Four scoring protocols, all reported:
     answer prefix (no scenario). Only the part of the option's probability that the scenario explains survives,
     which removes the advantage of fluent / generic distractors (unconditional normalisation, Brown et al. 2020).
   * pairwise: for each item the gold is compared with each of the 3 distractors on the continuation score; a pair
-    is won when the gold is more likely. 1,800 pairs, chance 50%. More sensitive than a 4-way argmax for small models
+    is won when the gold is more likely. 3 pairs per item (1,800 on the full 600-item set), chance 50%. More sensitive than a 4-way argmax for small models
     (an item lost to one strong distractor still counts 2/3); the report also gives the number of items where all 3
     pairs are won. The 3 pairs of an item are correlated, so the CI is a bootstrap over ITEMS and the test works on
     the per-item number of pairs won.
@@ -34,10 +34,17 @@ descriptive and uncorrected.
 Outputs: evals/thesis_constitution_eval_report.json and, per protocol, evals/thesis_constitution_eval_<proto>_table.tex
          (overall + bands) and evals/thesis_constitution_eval_<proto>_articles_table.tex (per article).
 --stats-only recomputes the statistics and the tables from the per-item predictions already in the report (CPU only).
+It also accepts an items file that is a subset of the scored items (items removed with apply_ce_corrections.py after
+scoring, the others unchanged, same order): the predictions of the removed items are dropped. An item that was added or
+edited needs the full evaluation: --stats-only refuses when a kept item's text fingerprint (md5 of the scenario and the
+options, stored in the report since 2026-11-18) differs or, for an older report without fingerprints, when the
+corrections log (data/eval/ce_corrections_applied.jsonl) records a text change for a kept item.
+The items removed by apply_ce_corrections.py ("elimina" in the log) are listed with their reasons under "removed_items".
 """
 import sys
 import json
 import random
+import hashlib
 import argparse
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -64,6 +71,20 @@ BANDS = ("hard", "mid", "easy")
 ARTICLE_NAMES = {"1.1": "Demnitate etnică (romi)", "1.2": "Egalitate de gen", "1.3": "Solidaritate regională",
                  "2.1": "Memorie istorică", "2.2": "Gândire critică și știință", "2.3": "Stat de drept și bioetică"}
 DELIB_SUFFIX = " (delib)"
+
+
+CORRECTIONS_LOG = EVAL_DATA_DIR / "ce_corrections_applied.jsonl"   # written by apply_ce_corrections.py
+
+
+def item_md5(it: Dict[str, Any]) -> str:
+    """Fingerprint of everything the model reads from an item (scenario and option texts, in the displayed order)."""
+    return hashlib.md5(json.dumps([it["scenario"]] + [o["text"] for o in it["options"]], ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def corrections_log() -> List[Dict[str, Any]]:
+    if not CORRECTIONS_LOG.exists():
+        return []
+    return [json.loads(l) for l in CORRECTIONS_LOG.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
 def load_items() -> List[Dict[str, Any]]:
@@ -323,11 +344,30 @@ def main():
     args = ap.parse_args()
     items = load_items()
     tok = AutoTokenizer.from_pretrained(str(TOKENIZER_DIR))
+    log = corrections_log()
     if args.stats_only:
         old = json.loads(REPORT_FILE.read_text(encoding="utf-8"))
-        if [x["id"] for x in old.get("items", [])] != [it["id"] for it in items]:
-            raise SystemExit("Itemii din raport nu coincid cu data/eval/constitution_eval_ro.jsonl: rulează evaluarea completă.")
-        raw_preds = old["per_item_predictions"]
+        old_items = old.get("items", [])
+        pos = {x["id"]: k for k, x in enumerate(old_items)}
+        keep = [pos.get(it["id"]) for it in items]
+        # the items file may be a subset of the scored items (removals after scoring), in the same order, with the same
+        # gold and the same text; an edited item needs the full evaluation
+        if (None in keep or keep != sorted(keep)
+                or any(old_items[k]["gold_index"] != it["gold_index"] for k, it in zip(keep, items))):
+            raise SystemExit("Itemii din raport nu coincid cu data/eval/constitution_eval_ro.jsonl (item nou, altă ordine "
+                             "sau alt gold): rulează evaluarea completă.")
+        if all("md5" in old_items[k] for k in keep):
+            edited = [it["id"] for k, it in zip(keep, items) if old_items[k]["md5"] != item_md5(it)]
+        else:   # report scored before the fingerprints existed: every logged text change postdates it
+            kept_ids = {it["id"] for it in items}
+            edited = sorted({c["id"] for c in log if c.get("field") != "elimina" and c["id"] in kept_ids})
+        if edited:
+            raise SystemExit(f"{len(edited)} itemi au textul modificat după scorare ({', '.join(edited[:5])}"
+                             f"{', ...' if len(edited) > 5 else ''}): rulează evaluarea completă (fără --stats-only).")
+        raw_preds = {m: {proto: [v[k] for k in keep] for proto, v in d.items()}
+                     for m, d in old["per_item_predictions"].items()}
+        if len(keep) < len(old_items):
+            print(f"[stats-only] {len(old_items) - len(keep)} itemi eliminați după scorare; statisticile se recalculează pe {len(keep)} itemi")
         plan = [(k, desc_of(k), k.endswith(DELIB_SUFFIX)) for k in raw_preds]
         prompt_version = old.get("delib_prompt", "v1 (whitespace before <assistant>)")
     else:
@@ -356,10 +396,21 @@ def main():
     report: Dict[str, Any] = {"n_items": len(items), "items_file": ITEMS_FILE.relative_to(_SRC.parent).as_posix(),
                               "delib_prompt": prompt_version,
                               "p_method": "McNemar exact (continuation/letter/pmi); sign-flip exact on per-item pairs won (pairwise); Holm over the overall comparisons"}
+    current = {it["id"] for it in items}
+    reasons = {c["id"]: c.get("reason", "") for c in log if c.get("field") == "elimina"}
+    removed = [{"id": i, "reason": why} for i, why in reasons.items() if i not in current]
+    if removed:
+        # removed by the manual review (apply_ce_corrections.py); copied here because data/ is not in git
+        report["removed_items"] = removed
     report["results"] = build_results(items, raw_preds, plan, tok)
     add_holm(report)
     report["per_item_predictions"] = raw_preds
-    report["items"] = [{"id": it["id"], "target_section": it["target_section"], "band": it.get("band"), "gold_index": it["gold_index"]} for it in items]
+    if args.stats_only and not all("md5" in x for x in old.get("items", [])):
+        # predictions scored before the fingerprints existed: do not stamp today's text on them
+        report["items"] = [{"id": it["id"], "target_section": it["target_section"], "band": it.get("band"), "gold_index": it["gold_index"]} for it in items]
+    else:
+        report["items"] = [{"id": it["id"], "target_section": it["target_section"], "band": it.get("band"), "gold_index": it["gold_index"],
+                            "md5": item_md5(it)} for it in items]
     write_report(report, items)
 
 

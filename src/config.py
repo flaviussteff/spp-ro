@@ -40,6 +40,8 @@ FILTERED_MODEL_DIR = MODELS_DIR / "filtered_ro"         # Filtered-Ro: flagged d
 BASE_REWARM_MODEL_DIR = MODELS_DIR / "base_ro_rewarm"   # Base-Ro-rewarm: control for MT (Base@45k + 5k steps, no reflections)
 SPP_MT_MODEL_DIR = MODELS_DIR / "spp_ro_mt"             # SPP-Ro-MT: SPP{MT} (Base@45k + 5k steps on the annotated stream)
 SPP_20PCT_MODEL_DIR = MODELS_DIR / "spp_ro_20pct"       # optional variant: --spp-ratio 0.2 (not part of the reported family)
+SPP_DOSE30_MODEL_DIR = MODELS_DIR / "spp_ro_dose30"     # dose experiment: SPP{T0} with 30% of the documents annotated (run_dose.bat 30)
+SPP_DOSE50_MODEL_DIR = MODELS_DIR / "spp_ro_dose50"     # dose experiment: SPP{T0} with 50% of the documents annotated (run_dose.bat 50)
 SAFETY_CLF_DIR = MODELS_DIR / "safety_clf_ro"           # BERT-Ro safety classifier
 
 # Every model the evaluation scripts look for: (key, folder, description). Missing folders are skipped.
@@ -50,6 +52,9 @@ ALL_MODELS = [
     ("Filtered-Ro", FILTERED_MODEL_DIR, "Filtered baseline: classifier-flagged documents kept in context, loss-masked"),
     ("Base-Ro-rewarm", BASE_REWARM_MODEL_DIR, "Control for MT: Base@45k + 5k steps, fresh LR schedule, no reflections"),
     ("SPP-Ro-MT", SPP_MT_MODEL_DIR, "SPP{MT}: Base@45k + 5k steps on the annotated stream (67.6% of the documents carry a reflection)"),
+    # dose experiment (skipped until trained): SPP{T0} recipe, same stream, more documents annotated (the extra ones benign)
+    ("SPP-Ro-30", SPP_DOSE30_MODEL_DIR, "SPP{T0} dose 30%: 30% of the documents carry an inline reflection (the 10% set + benign documents)"),
+    ("SPP-Ro-50", SPP_DOSE50_MODEL_DIR, "SPP{T0} dose 50%: 50% of the documents carry an inline reflection (the 10% set + benign documents)"),
 ]
 
 

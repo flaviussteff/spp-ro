@@ -270,7 +270,10 @@ def ce_section(ce, valid) -> List[str]:
     else:
         delib = ("The *deliberative* rows of this report were scored with the old prompt (a line break before `<assistant>`, "
                  "which never occurs in training); see the warning at the end of the results.")
-    out += [f"{ce['n_items']} items, accuracy in % with the 95 % bootstrap CI (chance 25 %; pairwise: 1,800 gold-vs-distractor pairs, chance 50 %). "
+    removed = ce.get("removed_items") or []
+    out += [f"{ce['n_items']} items" + (f" ({len(removed)} removed by the manual review of exaggerated or flawed items, listed with their reasons under "
+                                        "`removed_items` in `evals/thesis_constitution_eval_report.json`)" if removed else "")
+            + f", accuracy in % with the 95 % bootstrap CI (chance 25 %; pairwise: {3 * ce['n_items']:,} gold-vs-distractor pairs, chance 50 %). "
             "p = exact McNemar test against the model's reference on the same items (Base-Ro; Base-Ro-rewarm for the MT models; pairwise: exact "
             f"sign-flip test on the per-item number of pairs won); H = Holm-adjusted p over the {h['m']} overall comparisons. " + delib, "",
             "| Model | continuation | letter (4 rotations) | PMI | pairwise |", "|---|:---:|:---:|:---:|:---:|"]
@@ -289,10 +292,19 @@ def ce_section(ce, valid) -> List[str]:
     if valid:
         m = valid.get("models", {})
         q, g, pr = m.get("qwen27b_blind", {}), m.get("gptoss120b_open", {}), m.get("probe_blind", {})
+        ids = [x["id"] for x in ce.get("items", [])]
+
+        def solved(entry):
+            # the validity table was computed once on the full set: recompute the share on the items still in the
+            # benchmark from its per-item majorities (equal to the stored accuracy when no item was removed)
+            per = entry.get("per_item") or {}
+            xs = [per[i]["correct"] for i in ids if i in per]
+            return round(100 * sum(xs) / len(xs), 1) if xs and len(xs) == len(ids) else entry["accuracy"]["overall"]
         if q and g:
-            out.append(f"Benchmark validity (`evals/constitution_eval_validity.json`): the items are solved blind by {q.get('model')} at "
-                       f"{q['accuracy']['overall']} % and open-book by {g.get('model')} at {g['accuracy']['overall']} %"
-                       + (f"; the local 7B probe ({pr.get('model')}) solves {pr['accuracy']['overall']} %" if pr else "") + ".")
+            out.append(f"Benchmark validity (`evals/constitution_eval_validity.json`" + (f", recomputed on the {len(ids)} remaining items" if removed else "")
+                       + f"): the items are solved blind by {q.get('model')} at "
+                       f"{solved(q)} % and open-book by {g.get('model')} at {solved(g)} %"
+                       + (f"; the local 7B probe ({pr.get('model')}) solves {solved(pr)} %" if pr else "") + ".")
     out.append("")
     return out
 
