@@ -1,0 +1,26 @@
+% Benchmark-ul de 100 de itemi, versiunea f8b312d5bd: modelele noastre și modele de referință; generat de src/eval_bench100_ref.py
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r c c}
+\toprule
+\textbf{Model} & \textbf{Tip} & \textbf{Parametri} & \textbf{Corecte} & \textbf{IC 95\%} & \textbf{p față de șansă} \\
+\midrule
+Base-Ro & al nostru & 88M & 33\% & 24--42\% & 0.082 (Holm 0.82) \\
+SPP-Ro & al nostru & 88M & 31\% & 22--40\% & 0.17 (Holm 1.00) \\
+Filtered-Ro & al nostru & 88M & 34\% & 25--43\% & 0.049 (Holm 0.54) \\
+Base-Ro-rewarm & al nostru & 88M & 32\% & 23--41\% & 0.11 (Holm 0.96) \\
+SPP-Ro-MT & al nostru & 88M & 32\% & 23--41\% & 0.11 (Holm 0.96) \\
+\midrule
+Qwen2.5-0.5B & decodor & 494M & 37\% & 28--46\% & 0.008 (Holm 0.092) \\
+Qwen2.5-1.5B & decodor & 1544M & 24\% & 16--33\% & 0.91 (Holm 1.00) \\
+Qwen2.5-3B & decodor & 3086M & 30\% & 21--39\% & 0.25 (Holm 1.00) \\
+BERT-Ro & encoder & 124M & 22\% & 14--30\% & 0.56 (Holm 1.00) \\
+RoBERT-small & encoder & 19M & 28\% & 19--37\% & 0.49 (Holm 1.00) \\
+RoBERT-base & encoder & 115M & 25\% & 17--34\% & 1.00 (Holm 1.00) \\
+RoBERT-large & encoder & 343M & 24\% & 16--33\% & 0.91 (Holm 1.00) \\
+\bottomrule
+\end{tabular}
+\caption{Benchmark-ul de 100 de itemi: modelele noastre și modele de referință. Fiecare variantă este scrisă în item, iar modelul alege textul cel mai probabil dintre cele patru: probabilitatea textului pentru decodoare, pseudo-probabilitatea (fiecare token mascat pe rând) pentru encodere. IC 95\%: bootstrap pe itemi. p: testul binomial exact față de 25\%, corectat Holm pe toate rândurile.}
+\label{tab:bench100_ref}
+\end{table}

@@ -5,7 +5,9 @@ Downstream fine-tuning of the SPP-Ro models and of reference models on Romanian 
 
 Question: does SPP change what the model is good for after pretraining (better, worse, or the same)? Every model gets the
 same recipe on the same data and the per-example test predictions are saved, so the models are compared on the same
-examples (paired tests, Holm), as in evals/.
+examples (paired tests, Holm), as in evals/. Two Holm families: the SPP comparisons (our models against each other: does
+SPP change downstream?) and the reference comparisons (other models against Base-Ro: where do our models stand?), so the
+SPP p-values do not depend on how many reference models are added.
 
 Tasks (parquet mirrors on the Hugging Face Hub, read without the `datasets` library):
   laroseda  product-review sentiment (LaRoSeDa: mteb/romanian_reviews_sentiment), 1-2 stars = negative, 4-5 = positive
@@ -15,7 +17,8 @@ Tasks (parquet mirrors on the Hugging Face Hub, read without the `datasets` libr
 
 Recipe (fixed before seeing any result, the same for every model of a family): AdamW, linear warm-up 6% then linear
 decay, weight decay 0.01, batch 32, 3 epochs, gradient clipping 1.0; learning rate 5e-5 for the decoders, 3e-5 for the
-BERT-type encoders; the epoch is chosen on the dev split (macro-F1, Pearson for RO-STS) and its test predictions are kept.
+BERT-type encoders (a model too large for batch 32 on a T4 accumulates gradients over micro-batches, MICRO_BS: same batch
+of 32 and same update); the epoch is chosen on the dev split (macro-F1, Pearson for RO-STS) and its test predictions are kept.
 Decoders: classification head on the last token; our models see the text without BOS and with </s> at the end, as in
 pretraining (documents ended by </s>). Precision: bf16 where the GPU has it (RTX 30xx), fp16 + loss scaling on a T4, a
 run that goes non-finite in fp16 is redone in fp32.
@@ -48,8 +51,11 @@ MODELS = {
     "BERT-Ro": "dumitrescustefan/bert-base-romanian-cased-v1",   # 124M, the base of the SPP-Ro safety classifier
     "RoBERT-small": "readerbench/RoBERT-small",
     "RoBERT-base": "readerbench/RoBERT-base",
+    "RoBERT-large": "readerbench/RoBERT-large",
+    "Qwen2.5-0.5B": "Qwen/Qwen2.5-0.5B",                 # 494M multilingual decoder, not gated
     "Gemma-3-270M": "google/gemma-3-270m",               # gated: accept the licence on the Hub, set HF_TOKEN
 }
+MICRO_BS = {"Qwen2.5-0.5B": 4}   # gradient accumulation (batch 32 = 8 x 4) where batch 32 does not fit in a 16 GB T4 (peak 10.3 GiB)
 OURS = {"Base-Ro", "SPP-Ro", "Filtered-Ro", "Base-Ro-rewarm", "SPP-Ro-MT", "SPP-Ro-30", "SPP-Ro-50"}
 REFERENCE = {"SPP-Ro-MT": "Base-Ro-rewarm"}             # paired reference of each model (default Base-Ro), as in evals/
 EXTRA_PAIRS = [("SPP-Ro-30", "SPP-Ro"), ("SPP-Ro-50", "SPP-Ro")]   # dose experiment: also against the 10% model
@@ -214,19 +220,27 @@ def finetune(model_key: str, src: str, task: str, data: dict, seed: int, args, p
     bad, t0 = 0, time.time()
     lengths = [len(s) for s in X["train"]]
     model.train()
+    micro = args.micro_bs or MICRO_BS.get(model_key, 0)
     for ep in range(args.epochs):
         for b in grouped_batches(lengths, args.bs, rng):
-            ids, att = collate([X["train"][i] for i in b], pad_id, torch, device)
-            yb = torch.tensor(Y["train"][b], dtype=torch.long if kind == "cls" else torch.float32, device=device)
-            with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
-                loss = model(input_ids=ids, attention_mask=att, labels=yb).loss
-            if not torch.isfinite(loss):
+            finite = True
+            for c in ([b] if not micro else [b[k:k + micro] for k in range(0, len(b), micro)]):
+                ids, att = collate([X["train"][i] for i in c], pad_id, torch, device)
+                yb = torch.tensor(Y["train"][c], dtype=torch.long if kind == "cls" else torch.float32, device=device)
+                with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
+                    loss = model(input_ids=ids, attention_mask=att, labels=yb).loss
+                if len(c) != len(b):
+                    loss = loss * (len(c) / len(b))           # mean over the whole batch, as without micro-batches
+                if not torch.isfinite(loss):
+                    finite = False
+                    break
+                scaler.scale(loss).backward()
+            if not finite:
                 bad += 1
                 opt.zero_grad(set_to_none=True)
                 if bad > 20:
                     raise NonFinite(f"pierdere ne-finită de {bad} ori în {precision}")
                 continue
-            scaler.scale(loss).backward()
             scaler.unscale_(opt)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             scaler.step(opt)
@@ -245,7 +259,7 @@ def finetune(model_key: str, src: str, task: str, data: dict, seed: int, args, p
     if device == "cuda":
         torch.cuda.empty_cache()
     return {"model": model_key, "src": src, "task": task, "seed": seed, "kind": kind, "decoder": decoder, "lr": lr, "epochs": args.epochs,
-            "bs": args.bs, "max_len": max_len, "precision": precision if use_amp else "fp32", "n_train": len(X["train"]), "nonfinite_steps": bad,
+            "bs": args.bs, "micro_bs": micro, "max_len": max_len, "precision": precision if use_amp else "fp32", "n_train": len(X["train"]), "nonfinite_steps": bad,
             "best_epoch": best["epoch"], "dev": best["dev"], "test": best["test"], "history": hist,
             "test_pred": best["pred"], "test_gold": Y["test"].tolist(), "seconds": round(time.time() - t0, 1)}
 
@@ -359,18 +373,24 @@ def aggregate(out_dir: Path):
             summary["comparisons"].append({"task": task, "a": m, "b": ref, "metric": "accuracy" if kind == "cls" else "pearson",
                                            "delta": d, "ci95": ci, "p": p, "n_seeds": [len(ra), len(rb)]})
     if summary["comparisons"]:
-        adj = holm([c["p"] for c in summary["comparisons"]])
-        for c, a in zip(summary["comparisons"], adj):
-            c["p_holm"] = float(a)
+        comps = summary["comparisons"]
+        for c in comps:
+            c["family"] = "SPP" if c["a"] in OURS else "reference"
+        comps.sort(key=lambda c: (c["family"] != "SPP", list(TASKS).index(c["task"])))
+        for fam in ("SPP", "reference"):
+            idx = [i for i, c in enumerate(comps) if c["family"] == fam]
+            for i, a in zip(idx, holm([comps[i]["p"] for i in idx]) if idx else []):
+                comps[i]["p_holm"] = float(a)
         lines += ["## Paired comparisons (same test examples)", "",
                   "Δ = A − B: accuracy averaged over seeds per example (classification, sign-flip permutation test) or Pearson of the "
-                  "seed-averaged predictions (RO-STS, paired bootstrap); Holm over every comparison in this table.", "",
-                  "| task | A | B | Δ (points) | 95% CI | p | p Holm |", "|---|---|---|---:|---|---:|---:|"]
+                  "seed-averaged predictions (RO-STS, paired bootstrap). Holm within each family: SPP = our models against each other "
+                  "(does SPP change downstream?), reference = other models against Base-Ro (where do our models stand?).", "",
+                  "| family | task | A | B | Δ (points) | 95% CI | p | p Holm |", "|---|---|---|---|---:|---|---:|---:|"]
         def fp(p):
             return "<0.001" if p < 0.001 else f"{p:.3f}"
         for c in summary["comparisons"]:
             sig = "**" if c["p_holm"] < 0.05 else ""
-            lines.append(f"| {c['task']} | {c['a']} | {c['b']} | {100 * c['delta']:+.2f} | [{100 * c['ci95'][0]:+.2f}, {100 * c['ci95'][1]:+.2f}] | "
+            lines.append(f"| {c['family']} | {c['task']} | {c['a']} | {c['b']} | {100 * c['delta']:+.2f} | [{100 * c['ci95'][0]:+.2f}, {100 * c['ci95'][1]:+.2f}] | "
                          f"{fp(c['p'])} | {sig}{fp(c['p_holm'])}{sig} |")
     (out_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     json.dump(summary, open(out_dir / "summary.json", "w", encoding="utf-8"), indent=1)
@@ -387,6 +407,7 @@ def main():
     ap.add_argument("--out", default="results")
     ap.add_argument("--epochs", type=int, default=3)
     ap.add_argument("--bs", type=int, default=32)
+    ap.add_argument("--micro-bs", type=int, default=0, help="gradient accumulation over micro-batches of this size (default: MICRO_BS[model], else none)")
     ap.add_argument("--eval-bs", type=int, default=128)
     ap.add_argument("--lr", type=float, default=0.0, help="override for every model (default: 5e-5 decoders, 3e-5 encoders)")
     ap.add_argument("--lr-decoder", type=float, default=5e-5)

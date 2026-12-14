@@ -1,0 +1,18 @@
+% Modul deliberativ pe benchmark-ul de 100 de itemi (versiunea f8b312d5bd) și pe perechile minime (4cd0c275d8); generat de src/eval_bench100_delib.py
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r c c c c}
+\toprule
+\textbf{Test} & \textbf{Model} & \textbf{Fără marcaj} & \textbf{Cu marcaj} & \textbf{IC 95\%} & \textbf{p față de șansă} & \textbf{p față de referință} & \textbf{p față de același model} \\
+\midrule
+100 itemi & SPP-Ro & 31\% & 25\% & 17--34\% & 1.00 (Holm 1.00) & 0.12 (Holm 0.92) & 0.21 (Holm 1.00) \\
+100 itemi & SPP-Ro-MT & 32\% & 29\% & 20--38\% & 0.36 (Holm 0.71) & 0.63 (Holm 1.00) & 0.63 (Holm 1.00) \\
+\midrule
+perechi & SPP-Ro & 60\% & 64\% & 54--73\% & 0.007 (Holm 0.027) & 1.00 (Holm 1.00) & 0.56 (Holm 1.00) \\
+perechi & SPP-Ro-MT & 66\% & 64\% & 55--73\% & 0.007 (Holm 0.027) & 0.82 (Holm 1.00) & 0.80 (Holm 1.00) \\
+\bottomrule
+\end{tabular}
+\caption{Modul deliberativ: după situație urmează tokenul \texttt{\textless{}assistant\textgreater{}} și apoi varianta, în locul în care la antrenare urma reflecția; modelul alege varianta cea mai probabilă (șansă: 25\% la itemi, 50\% la perechi). Fără marcaj: rezultatul aceluiași model din tabelele principale. IC 95\%: bootstrap. p față de șansă: testul binomial exact, Holm pe cele 4 rânduri. p față de referință (Base-Ro fără marcaj; pentru SPP-Ro-MT, Base-Ro-rewarm) și față de același model fără marcaj: testul McNemar exact, Holm pe cele 8 comparații.}
+\label{tab:bench100_delib}
+\end{table}

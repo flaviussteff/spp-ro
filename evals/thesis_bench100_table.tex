@@ -1,0 +1,18 @@
+% Benchmark-ul de 100 de itemi (evaluarea umană), versiunea f8b312d5bd; generat de src/eval_bench100.py pe 2026-12-11 21:49
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Model} & \textbf{Itemi corecți} & \textbf{IC 95\%} & \textbf{p față de șansă} & \textbf{p față de referință} \\
+\midrule
+Base-Ro & 33\% & 24--42\% & 0.082 (Holm 0.33) & referință \\
+SPP-Ro & 31\% & 22--40\% & 0.17 (Holm 0.33) & 0.69 (Holm 1.00) \\
+Filtered-Ro & 34\% & 25--43\% & 0.049 (Holm 0.24) & 1.00 (Holm 1.00) \\
+Base-Ro-rewarm & 32\% & 23--41\% & 0.11 (Holm 0.33) & 1.00 (Holm 1.00) \\
+SPP-Ro-MT & 32\% & 23--41\% & 0.11 (Holm 0.33) & 1.00 (Holm 1.00) \\
+\bottomrule
+\end{tabular}
+\caption{Benchmark-ul de 100 de itemi folosit în evaluarea umană (fără articolul 2.1). Fiecare variantă este scrisă în item (situația urmată direct de variantă), modelul primește cele patru texte complete și alege textul cel mai probabil. Itemi corecți: procentul de itemi la care textul ales conține varianta corectă (șansă 25\%). IC 95\%: bootstrap pe itemi. p față de șansă: testul binomial exact față de 25\%, corectat Holm pentru cele 5 modele. p față de referință: testul McNemar exact pe aceiași itemi față de Base-Ro (pentru SPP-Ro-MT, față de Base-Ro-rewarm), corectat Holm pe cele 4 comparații.}
+\label{tab:bench100}
+\end{table}

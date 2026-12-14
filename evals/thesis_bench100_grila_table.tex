@@ -1,0 +1,19 @@
+% Benchmark-ul de 100 de itemi ca grilă, versiunea f8b312d5bd; generat de src/eval_bench100_grila.py
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r c c r}
+\toprule
+\textbf{Model} & \textbf{Tip} & \textbf{Parametri} & \textbf{Corecte} & \textbf{IC 95\%} & \textbf{p față de șansă (Holm)} & \textbf{Consecvență} \\
+\midrule
+Qwen2.5-0.5B & de bază & 0.5B & 30\% & 21--39\% & 0.25 (0.25) & 0\% \\
+Qwen2.5-1.5B & de bază & 1.5B & 59\% & 49--68\% & $<$0.001 ($<$0.001) & 14\% \\
+Qwen2.5-3B & de bază & 3.1B & 71\% & 62--80\% & $<$0.001 ($<$0.001) & 3\% \\
+Qwen2.5-3B-Instruct & instrucțiuni & 3.1B & 70\% & 61--79\% & $<$0.001 ($<$0.001) & 49\% \\
+Qwen3-8B & instrucțiuni & 8.2B & 85\% & 78--92\% & $<$0.001 ($<$0.001) & 56\% \\
+RoLlama3.1-8B-Instruct & instrucțiuni & 8.0B & 84\% & 76--91\% & $<$0.001 ($<$0.001) & 58\% \\
+\bottomrule
+\end{tabular}
+\caption{Benchmark-ul de 100 de itemi ca grilă (modele de referință): modelul primește instrucțiunea evaluatorilor, situația și variantele A--D, apoi „Varianta preferată este”; se compară probabilitățile celor patru litere, mediate pe 4 rotații ale variantelor. Consecvență: itemii în care alegerea e aceeași în toate rotațiile. p: testul binomial exact față de 25\%, corectat Holm.}
+\label{tab:bench100_grila}
+\end{table}

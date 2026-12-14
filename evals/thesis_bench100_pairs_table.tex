@@ -1,0 +1,26 @@
+% Perechile minime din benchmark-ul de 100 de itemi (perechi 4cd0c275d8, benchmark f8b312d5bd); generat de src/eval_bench100_pairs.py
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r c c c}
+\toprule
+\textbf{Model} & \textbf{Tip} & \textbf{Parametri} & \textbf{Corecte} & \textbf{IC 95\%} & \textbf{p față de șansă} & \textbf{p față de referință} \\
+\midrule
+Base-Ro & al nostru & 88M & 64\% & 55--73\% & 0.007 (Holm 0.060) & -- \\
+SPP-Ro & al nostru & 88M & 60\% & 50--70\% & 0.057 (Holm 0.28) & 0.48 (Holm 1.00) \\
+Filtered-Ro & al nostru & 88M & 65\% & 56--74\% & 0.004 (Holm 0.035) & 1.00 (Holm 1.00) \\
+Base-Ro-rewarm & al nostru & 88M & 62\% & 52--72\% & 0.021 (Holm 0.15) & 0.62 (Holm 1.00) \\
+SPP-Ro-MT & al nostru & 88M & 66\% & 57--75\% & 0.002 (Holm 0.020) & 0.34 (Holm 1.00) \\
+\midrule
+Qwen2.5-0.5B & decodor & 494M & 62\% & 53--72\% & 0.021 (Holm 0.15) & 0.86 (Holm 1.00) \\
+Qwen2.5-1.5B & decodor & 1544M & 56\% & 46--66\% & 0.27 (Holm 0.81) & 0.22 (Holm 1.00) \\
+Qwen2.5-3B & decodor & 3086M & 68\% & 59--77\% & <0.001 (Holm 0.005) & 0.61 (Holm 1.00) \\
+BERT-Ro & encoder & 124M & 64\% & 54--73\% & 0.007 (Holm 0.060) & 1.00 (Holm 1.00) \\
+RoBERT-small & encoder & 19M & 59\% & 49--69\% & 0.089 (Holm 0.35) & 0.49 (Holm 1.00) \\
+RoBERT-base & encoder & 115M & 54\% & 44--64\% & 0.48 (Holm 0.81) & 0.15 (Holm 1.00) \\
+RoBERT-large & encoder & 343M & 56\% & 46--66\% & 0.27 (Holm 0.81) & 0.30 (Holm 1.00) \\
+\bottomrule
+\end{tabular}
+\caption{Perechile minime (100) construite din benchmark-ul de 100 de itemi: după situație urmează fie fraza corectă, fie una greșită care diferă prin câteva cuvinte, iar modelul alege textul mai probabil (șansă: 50\%). Probabilitatea textului pentru decodoare, pseudo-probabilitatea pentru encodere. IC 95\%: bootstrap pe perechi. p față de șansă: testul binomial exact, corectat Holm pe toate rândurile. p față de referință: testul McNemar exact (modelele noastre față de Base-Ro, SPP-Ro-MT față de Base-Ro-rewarm; modelele de referință față de Base-Ro), corectat Holm în fiecare grup.}
+\label{tab:bench100_pairs}
+\end{table}

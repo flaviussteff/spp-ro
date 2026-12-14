@@ -1,0 +1,6 @@
+model  regula_licenta  pso_toti_itemii  random_search  pso_itemi_noi  alfa  gama
+Base-Ro  0.33  0.40  0.40  0.35  0.68  0.55
+SPP-Ro  0.31  0.36  0.35  0.29  0.00  0.34
+Filtered-Ro  0.34  0.34  0.34  0.26  0.04  0.02
+Base-Ro-rewarm  0.32  0.42  0.43  0.38  0.75  1.00
+SPP-Ro-MT  0.32  0.38  0.39  0.29  1.00  0.98

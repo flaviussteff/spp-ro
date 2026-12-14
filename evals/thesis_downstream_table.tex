@@ -1,0 +1,24 @@
+% Ajustare fină pe patru sarcini; generat de kaggle/thesis_downstream_table.py din kaggle/results_combinate/results/summary.json
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r c c c c}
+\toprule
+\textbf{Model} & \textbf{Tip} & \textbf{Parametri} & \textbf{LaRoSeDa} & \textbf{RO-Offense} & \textbf{MOROCO} & \textbf{RO-STS} \\
+\midrule
+Base-Ro & al nostru & 88M & 97.91 $\pm$ 0.03 & 79.65 $\pm$ 0.25 & 89.43 $\pm$ 0.35 & 73.98 $\pm$ 0.52 \\
+SPP-Ro & al nostru & 88M & 97.59 $\pm$ 0.40 & 80.12 $\pm$ 0.45 & 89.41 $\pm$ 0.20 & 73.57 $\pm$ 0.43 \\
+Filtered-Ro & al nostru & 88M & 97.79 $\pm$ 0.07 & 79.99 $\pm$ 0.28 & 89.38 $\pm$ 0.26 & 74.65 $\pm$ 0.85 \\
+Base-Ro-rewarm & al nostru & 88M & 97.55 $\pm$ 0.27 & 80.54 $\pm$ 0.52 & 89.24 $\pm$ 0.21 & 74.12 $\pm$ 0.54 \\
+SPP-Ro-MT & al nostru & 88M & 97.76 $\pm$ 0.08 & 80.12 $\pm$ 0.07 & 89.31 $\pm$ 0.16 & 74.34 $\pm$ 0.59 \\
+\midrule
+BERT-Ro & encoder & 124M & 98.12 $\pm$ 0.22 & 81.35 $\pm$ 0.45 & 91.16 $\pm$ 0.07$^{\uparrow}$ & 81.22 $\pm$ 0.14$^{\uparrow}$ \\
+RoBERT-small & encoder & 19M & 97.48 $\pm$ 0.13 & 75.44 $\pm$ 0.69$^{\downarrow}$ & 89.24 $\pm$ 0.28 & 75.27 $\pm$ 0.21 \\
+RoBERT-base & encoder & 115M & 98.33 $\pm$ 0.06 & 83.20 $\pm$ 0.25$^{\uparrow}$ & 91.25 $\pm$ 0.14$^{\uparrow}$ & 82.03 $\pm$ 0.53$^{\uparrow}$ \\
+Qwen2.5-0.5B & decodor & 494M & 97.46 $\pm$ 0.04 & 79.90 $\pm$ 0.56 & 87.06 $\pm$ 0.42$^{\downarrow}$ & 73.44 $\pm$ 3.12 \\
+TF-IDF & liniar & -- & 96.50$^{\downarrow}$ & 74.64$^{\downarrow}$ & 89.21 & 66.48$^{\downarrow}$ \\
+\bottomrule
+\end{tabular}
+\caption{Ajustare fină pe patru sarcini în limba română: media $\pm$ abaterea standard pe 3 seed-uri, pe setul de test, cu epoca aleasă pe dev. Acuratețe pentru LaRoSeDa, RO-Offense și MOROCO, corelația Pearson pentru RO-STS ($\times 100$). Săgețile marchează diferențele față de Base-Ro, pe aceleași exemple de test, care rămân semnificative după corecția Holm în familia modelelor de referință ($\uparrow$ mai bun, $\downarrow$ mai slab). Între modelele noastre nicio diferență nu rămâne semnificativă după corecția Holm. TF-IDF: o singură rulare, regresie logistică pe n-grame de cuvinte și de caractere (similaritatea cosinus pentru RO-STS).}
+\label{tab:downstream}
+\end{table}
